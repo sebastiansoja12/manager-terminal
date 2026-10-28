@@ -10,6 +10,7 @@ import {
     AttemptStatus,
     DELIVERY_METHOD_LABELS,
     Delivery,
+    DeliverySignature,
     DeliveryStep,
     LIFECYCLE_LABELS,
     attemptsLabel,
@@ -66,6 +67,7 @@ export default function DeliveryScreen() {
     const {deliveryId} = useLocalSearchParams<{deliveryId: string}>();
     const [delivery, setDelivery] = useState<Delivery | null>(null);
     const [shipment, setShipment] = useState<ShipmentLookupDetails | null>(null);
+    const [signature, setSignature] = useState<DeliverySignature | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [attemptStatus, setAttemptStatus] = useState<AttemptStatus | null>(null);
@@ -82,6 +84,9 @@ export default function DeliveryScreen() {
             .then((loaded) => {
                 setDelivery(loaded);
                 setError(null);
+                if (loaded.steps.some((deliveryStep) => deliveryStep.signatureId)) {
+                    client.deliverySignature(loaded.id).then(setSignature).catch(() => setSignature(null));
+                }
                 return loaded.shipmentId
                     ? client.shipmentById(loaded.shipmentId).then(setShipment).catch(() => setShipment(null))
                     : undefined;
@@ -217,6 +222,14 @@ export default function DeliveryScreen() {
                 <Row label="Doręczona" value={formatDateTime(delivery.deliveredAt)}/>
                 {delivery.instructions ? <Text style={styles.instructions}>{delivery.instructions}</Text> : null}
             </Card>
+
+            {signature ? (
+                <Card>
+                    <SectionLabel>Potwierdzenie odbioru</SectionLabel>
+                    <Row label="Podpisał(a)" value={signature.signerName}/>
+                    <Row label="Data" value={formatDateTime(signature.signedAt)}/>
+                </Card>
+            ) : null}
 
             {open && trackingNumber ? (
                 <View style={styles.actions}>

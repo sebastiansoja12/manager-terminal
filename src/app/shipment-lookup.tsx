@@ -253,14 +253,6 @@ export default function ShipmentLookupScreen() {
                         ) : null}
                         <PartyCard title="Nadawca" party={shipment.sender}/>
 
-                        {shipment.signature ? (
-                            <Card>
-                                <SectionLabel>Potwierdzenie odbioru</SectionLabel>
-                                <DetailRow label="Podpisał(a)" value={shipment.signature.signerName}/>
-                                <DetailRow label="Data" value={formatDateTime(shipment.signature.signedAt)}/>
-                            </Card>
-                        ) : null}
-
                         <Card style={styles.timelineCard}>
                             <SectionLabel>Historia zdarzeń</SectionLabel>
                             {!events.length ? <Text style={styles.emptyText}>Brak zarejestrowanych zdarzeń.</Text> : null}

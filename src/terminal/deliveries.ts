@@ -7,6 +7,7 @@ export type DeliveryStep = {
     outcome: DeliveryStepOutcome | null;
     deliveryStatus: string | null;
     userId: string | null;
+    signatureId?: string | null;
     comment: string | null;
     failureReason: string | null;
 };
@@ -29,6 +30,8 @@ export type Delivery = {
     attemptLimit: number;
     steps: DeliveryStep[];
 };
+
+export type DeliverySignature = {signerName: string; signedAt: string; signatureMethod: string};
 
 export type ShipmentSummary = {trackingNumber: string; recipient: string | null; address: string | null};
 

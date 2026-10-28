@@ -27,7 +27,6 @@ export type ShipmentLookupDetails = {
         packagingType?: string | null;
         price?: {amount: number; currency: string} | null;
         locked?: boolean;
-        signature?: {signerName: string; signedAt: string; signatureMethod: string} | null;
         createdAt?: string | null;
         updatedAt?: string | null;
     };

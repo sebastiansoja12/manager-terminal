@@ -3,7 +3,7 @@ import type {ChatConversationApi, ChatMessageApi, ChatUserApi} from "../terminal
 import {pickupPointsQuery} from "../terminal/pickupPoints";
 import type {PickupPoint, PickupPointPage} from "../terminal/pickupPoints";
 import type {Carrier, SupplierProfile} from "../terminal/vehicle";
-import type {AttemptStatus, Delivery} from "../terminal/deliveries";
+import type {AttemptStatus, Delivery, DeliverySignature} from "../terminal/deliveries";
 import type {ProcessLog, ProcessLogPage} from "../terminal/processes";
 import {buildEnvelope, findFaultMessage, parseEnvelope, TerminalFaultError} from "../terminal/soap";
 import type {ShipmentLookupDetails} from "../terminal/shipmentLookup";
@@ -337,6 +337,10 @@ export class ManagerClient {
 
     async delivery(deliveryId: string): Promise<Delivery> {
         return parseJson<Delivery>(await this.request("GET", `/deliveries/${encodeURIComponent(deliveryId)}`));
+    }
+
+    async deliverySignature(deliveryId: string): Promise<DeliverySignature> {
+        return parseJson<DeliverySignature>(await this.request("GET", `/deliveries/${encodeURIComponent(deliveryId)}/signature`));
     }
 
     async shipmentById(shipmentId: string): Promise<ShipmentLookupDetails> {
