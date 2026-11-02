@@ -5,7 +5,7 @@ import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
 import {isDeviceCredentialFault, isOperatorSessionFault} from "../terminal/activation";
-import {modeIsDeliveryProcess, modeIsSingleScan, TerminalFaultError} from "../terminal/soap";
+import {modeIsDeliveryProcess, modeIsPallet, modeIsSingleScan, TerminalFaultError} from "../terminal/soap";
 import {isScanRequired, isSignatureRequired} from "../terminal/supplierConfiguration";
 import type {ScanMode, TerminalResult} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
@@ -229,7 +229,7 @@ export default function ScannerScreen() {
         }
     };
 
-    const fieldLabel = mode === "PALLET" ? "Numer palety" : "Numer śledzenia";
+    const fieldLabel = modeIsPallet(mode) ? "Numer palety" : "Numer śledzenia";
 
     return (
         <View style={styles.root}>

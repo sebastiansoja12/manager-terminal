@@ -3,7 +3,7 @@ import React, {useMemo, useState} from "react";
 import {Alert, Platform, ScrollView, StyleSheet, Text, View} from "react-native";
 import {useTerminal} from "../state/TerminalContext";
 import {historyStatus, HistoryStatus, OutboxEntry} from "../terminal/outbox";
-import {modeIsDeliveryProcess} from "../terminal/soap";
+import {modeIsDeliveryProcess, modeIsPallet} from "../terminal/soap";
 import type {HistoryEntry} from "../terminal/types";
 import {Banner, BottomNav, Button, Card, Chip, Pill, PillTone, SectionLabel} from "../ui/components";
 import {Icon, IconName} from "../ui/Icon";
@@ -115,7 +115,7 @@ function HistoryCard({entry}: {entry: HistoryEntry}) {
                         <Text style={styles.failedCode} selectable>{detail.code || "—"}</Text>
                         <Text style={styles.meta}>{detail.message || "błąd"}</Text>
                     </View>
-                    {entry.mode !== "PALLET" && !modeIsDeliveryProcess(entry.mode) && detail.code ? (
+                    {!modeIsPallet(entry.mode) && !modeIsDeliveryProcess(entry.mode) && detail.code ? (
                         <Button label="Sprawdź" variant="secondary" style={styles.smallButton}
                                 onPress={() => router.push({pathname: "/shipment-lookup", params: {code: detail.code}})}/>
                     ) : null}
