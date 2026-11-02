@@ -10,6 +10,7 @@ przez endpoint SOAP `LogisticsOrchestrator` (`/ws`).
 |-----------|------------------------------------|------------------------|
 | Odbiór    | `CollectRequest`                   | numer śledzenia        |
 | Paleta    | `PalletScanRequest`                | numer palety (1 szt.)  |
+| Rozładunek | `PalletUnloadRequest`             | numer palety (1 szt.), skan w oddziale docelowym palety |
 | Zwrot     | `TerminalRequest` / `RETURN`       | numer śledzenia + token zwrotu |
 | Odmowa    | `TerminalRequest` / `REJECT`       | numer śledzenia + powód |
 | Nieobecny | `TerminalRequest` / `MISS`         | numer śledzenia |
