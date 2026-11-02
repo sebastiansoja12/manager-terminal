@@ -133,6 +133,7 @@ const SHIPMENT_STATUS_LABELS: Record<string, string> = {
     PLANNED: "Planowana",
     CREATED: "Utworzona",
     PREPARED: "Przygotowana",
+    COLLECTED: "Odebrana przez kuriera",
     ACCEPTED: "Przyjęta",
     REROUTE: "Zmiana trasy",
     SENT: "Wysłana",
@@ -174,6 +175,10 @@ export const parseProcessRequest = (xml: string | null): ParsedRequest => {
     if (document.PalletScanRequest) {
         return {mode: "PALLET", trackingNumbers: [], palletCode: text(node(document.PalletScanRequest), "PalletTrackingNumber"),
             detail: null};
+    }
+    if (document.PalletUnloadRequest) {
+        return {mode: "PALLET_UNLOAD", trackingNumbers: [],
+            palletCode: text(node(document.PalletUnloadRequest), "PalletTrackingNumber"), detail: null};
     }
     if (document.TerminalRequest) {
         const request = node(document.TerminalRequest);
@@ -217,8 +222,8 @@ export const parseProcessResponse = (mode: ScanMode | null, xml: string | null):
         });
         return {parcels, detail: null, problem: null, overallSuccess: flag(text(response, "Success"))};
     }
-    if (mode === "PALLET") {
-        const response = node(document.PalletScanResponse);
+    if (mode === "PALLET" || mode === "PALLET_UNLOAD") {
+        const response = node(document[mode === "PALLET" ? "PalletScanResponse" : "PalletUnloadResponse"]);
         const parcels = list(response, "PalletScanResponseDetails", "PalletScanResponseDetail").map((detail) => {
             const success = text(detail, "Success") === "true";
             return {
@@ -233,6 +238,7 @@ export const parseProcessResponse = (mode: ScanMode | null, xml: string | null):
         const detail = [
             text(response, "PalletStatus") ? `Paleta: ${text(response, "PalletStatus")}` : null,
             text(response, "AlreadyLoaded") === "true" ? "była już załadowana" : null,
+            text(response, "AlreadyUnloaded") === "true" ? "była już rozładowana" : null,
         ].filter(Boolean).join(", ") || null;
         return {parcels, detail, problem: humanMessage(text(response, "ErrorMessage")), overallSuccess: flag(text(response, "Success"))};
     }
@@ -270,6 +276,7 @@ const TITLES: Record<ScanMode, string> = {
     COLLECT: "Odbiór od klienta",
     HANDOVER: "Doręczenie",
     PALLET: "Skan palety",
+    PALLET_UNLOAD: "Rozładunek palety",
     RETURN: "Zwrot",
     REJECT: "Odmowa przyjęcia",
     MISS: "Nieobecny odbiorca",
@@ -331,7 +338,7 @@ export const summarizeProcess = (log: ProcessLog): ProcessSummary => {
     }
     const outcome = outcomeOf(log.status, parcels, response.overallSuccess);
     const baseTitle = request.mode ? TITLES[request.mode] : "Inna operacja";
-    const title = request.mode === "PALLET"
+    const title = request.mode === "PALLET" || request.mode === "PALLET_UNLOAD"
         ? `${baseTitle}${request.palletCode ? ` ${request.palletCode}` : ""}`
         : parcels.length > 1 ? `${baseTitle} · ${parcelCount(parcels.length)}` : baseTitle;
     const subtitle = [request.detail, response.detail].filter(Boolean).join(" · ") || null;

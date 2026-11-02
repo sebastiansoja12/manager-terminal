@@ -17,11 +17,15 @@ const entry = (overrides: Partial<HistoryEntry>): HistoryEntry => ({
     ...overrides,
 });
 
-test("treats only connection problems as transient", () => {
+test("treats only connection problems and temporary unavailability as transient", () => {
     const network = Object.assign(new Error("Brak połączenia z serwerem"), {status: 0});
+    const unavailable = Object.assign(new Error("Błąd serwera (503)"), {status: 503});
     const server = Object.assign(new Error("Błąd serwera (500)"), {status: 500});
+    const unauthorized = Object.assign(new Error("Sesja wygasła"), {status: 401});
     assert.equal(isTransientSendError(network), true);
+    assert.equal(isTransientSendError(unavailable), true);
     assert.equal(isTransientSendError(server), false);
+    assert.equal(isTransientSendError(unauthorized), false);
     assert.equal(isTransientSendError(new Error("fault")), false);
     assert.equal(isTransientSendError(null), false);
 });

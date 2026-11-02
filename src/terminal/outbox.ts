@@ -19,7 +19,7 @@ export const RETRY_INTERVAL_MS = 30_000;
 
 type ErrorWithStatus = {status?: unknown; name?: unknown};
 
-// ManagerClient reports connection problems and timeouts as ApiError with status 0.
+// ManagerClient reports connection problems and timeouts as ApiError with status 0; 502-504 mean the server is temporarily unavailable.
 export const isTransientSendError = (error: unknown): boolean => {
     if (!error || typeof error !== "object") {
         return false;
@@ -28,7 +28,7 @@ export const isTransientSendError = (error: unknown): boolean => {
     if (name === "TerminalFaultError") {
         return false;
     }
-    return status === 0;
+    return status === 0 || status === 502 || status === 503 || status === 504;
 };
 
 export const createOutboxEntry = (mode: ScanMode, items: ScanItem[], options: ScanOptions, error: string, now = new Date()): OutboxEntry => ({

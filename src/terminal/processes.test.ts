@@ -139,6 +139,21 @@ test("lists shipments loaded by a pallet scan", () => {
     assert.deepEqual(summary.parcels, [{trackingNumber: "FTM-8", success: true, message: "Status: Wysłana", newTrackingNumber: null}]);
 });
 
+test("lists shipments accepted by a pallet unload", () => {
+    const summary = summarizeProcess(log(
+        `<PalletUnloadRequest xmlns="${NS}">${device}<PalletTrackingNumber>PAL1</PalletTrackingNumber></PalletUnloadRequest>`,
+        `<PalletUnloadResponse xmlns="${NS}"><Success>true</Success><PalletTrackingNumber>PAL1</PalletTrackingNumber>`
+        + `<PalletStatus>DELIVERED</PalletStatus><AlreadyUnloaded>true</AlreadyUnloaded><PalletScanResponseDetails>`
+        + `<PalletScanResponseDetail><TrackingNumber>FTM-8</TrackingNumber><Success>true</Success><ShipmentStatus>ACCEPTED</ShipmentStatus></PalletScanResponseDetail>`
+        + `</PalletScanResponseDetails></PalletUnloadResponse>`,
+    ));
+    assert.equal(summary.mode, "PALLET_UNLOAD");
+    assert.equal(summary.title, "Rozładunek palety PAL1");
+    assert.equal(summary.subtitle, "Paleta: DELIVERED, była już rozładowana");
+    assert.equal(summary.parcels[0].trackingNumber, "FTM-8");
+    assert.equal(summary.parcels[0].success, true);
+});
+
 test("marks processes without a response as pending and unknown requests as other operations", () => {
     const pending = summarizeProcess(log(
         `<CollectRequest xmlns="${NS}"><CollectDetails><CollectDetail><TrackingNumber>FTM-1</TrackingNumber></CollectDetail></CollectDetails></CollectRequest>`,

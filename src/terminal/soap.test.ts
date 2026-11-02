@@ -37,6 +37,12 @@ test("pallet envelope sends single pallet number", () => {
     assert.match(xml, /<\/DeviceInformation><PalletTrackingNumber>PAL1<\/PalletTrackingNumber><\/PalletScanRequest>/);
 });
 
+test("pallet unload envelope sends single pallet number", () => {
+    const xml = buildEnvelope("PALLET_UNLOAD", device, [{code: "PAL1", scannedAt: ""}], options);
+    assert.match(xml, /<PalletUnloadRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
+    assert.match(xml, /<\/DeviceInformation><PalletTrackingNumber>PAL1<\/PalletTrackingNumber><\/PalletUnloadRequest>/);
+});
+
 test("parses collect response with partial success", () => {
     const result = parseEnvelope("COLLECT", wrap(
         `<ns2:CollectResponse xmlns:ns2="http://warehouse.com/logistics/terminal"><ns2:ProcessId>P-1</ns2:ProcessId><ns2:Success>false</ns2:Success>`
@@ -82,6 +88,26 @@ test("parses pallet response", () => {
     assert.equal(result.details.length, 2);
     assert.equal(result.details[0].code, "FTM-9");
     assert.equal(result.details[1].message, "Lost");
+});
+
+test("parses pallet unload response", () => {
+    const result = parseEnvelope("PALLET_UNLOAD", wrap(
+        `<PalletUnloadResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-5</ProcessId><Success>true</Success><PalletTrackingNumber>PAL1</PalletTrackingNumber>`
+        + `<PalletStatus>DELIVERED</PalletStatus><AlreadyUnloaded>false</AlreadyUnloaded>`
+        + `<PalletScanResponseDetails><PalletScanResponseDetail><TrackingNumber>FTM-9</TrackingNumber><Success>true</Success><ShipmentStatus>ACCEPTED</ShipmentStatus></PalletScanResponseDetail></PalletScanResponseDetails></PalletUnloadResponse>`));
+    assert.equal(result.processId, "P-5");
+    assert.equal(result.success, true);
+    assert.equal(result.summary, "Paleta PAL1 — DELIVERED");
+    assert.deepEqual(result.details, [{code: "FTM-9", success: true, message: "ACCEPTED"}]);
+});
+
+test("reports rejected pallet unload", () => {
+    const result = parseEnvelope("PALLET_UNLOAD", wrap(
+        `<PalletUnloadResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-6</ProcessId><Success>false</Success><PalletTrackingNumber>PAL1</PalletTrackingNumber>`
+        + `<AlreadyUnloaded>false</AlreadyUnloaded><ErrorCode>PALLET_UNLOAD_DEPARTMENT_MISMATCH</ErrorCode><ErrorMessage>Pallet must be unloaded in its destination department</ErrorMessage></PalletUnloadResponse>`));
+    assert.equal(result.success, false);
+    assert.equal(result.summary, "Paleta PAL1 — Pallet must be unloaded in its destination department");
+    assert.equal(result.details.length, 0);
 });
 
 test("parses return response with error detail", () => {
