@@ -66,6 +66,7 @@ export type DeviceHeartbeat = {
 
 export type DeviceHeartbeatResponse = {
     updateRequired: boolean | null;
+    operatorSessionExpiresAt?: string | null;
 };
 
 const HEADER_DEVICE_PAIR_KEY = "X-DEVICE-PAIR-KEY";
@@ -82,6 +83,7 @@ const REQUEST_TIMEOUT_MS = 20000;
 const SOAP_ACTIONS: Record<ScanMode, string> = {
     COLLECT: "processCollect",
     PALLET: "processPalletScan",
+    PALLET_UNLOAD: "processPalletUnload",
     RETURN: "processTerminal",
     REJECT: "processTerminal",
     MISS: "processTerminal",
@@ -133,10 +135,13 @@ type RequestOptions = {
     body?: string;
     headers?: Record<string, string>;
     retried?: boolean;
+    // Pair-key endpoints authenticate the device, so their 401 says nothing about the user session.
+    skipSessionRefresh?: boolean;
 };
 
 export class ManagerClient {
     private csrfToken: string | null = null;
+    private refreshPromise: Promise<ApiError | null> | null = null;
 
     constructor(private readonly baseUrl: string) {
     }
@@ -186,21 +191,29 @@ export class ManagerClient {
             await this.refreshCsrf();
             return this.request(method, path, {...options, retried: true});
         }
-        if (!options.retried && response.status === 401 && !path.startsWith("/auth/")) {
-            if (await this.refreshSession()) {
+        if (!options.retried && !options.skipSessionRefresh && response.status === 401 && !path.startsWith("/auth/")) {
+            const refreshError = await this.refreshSession();
+            if (!refreshError) {
                 return this.request(method, path, {...options, retried: true});
+            }
+            if (refreshError.status !== 401) {
+                // Server unreachable or failing: the session may still be valid, report the real cause.
+                throw refreshError;
             }
         }
         throw new ApiError(extractMessage(body, response.status), response.status, parseDetails(body));
     }
 
-    private async refreshSession(): Promise<boolean> {
-        try {
-            await this.request("POST", "/auth/refresh", {retried: true});
-            return true;
-        } catch {
-            return false;
+    // Parallel 401s (outbox retry, chat polling, scans) share one refresh; the refresh cookie rotates on every call.
+    private refreshSession(): Promise<ApiError | null> {
+        if (!this.refreshPromise) {
+            this.refreshPromise = this.request("POST", "/auth/refresh")
+                .then(() => null, (error: unknown) => (error instanceof ApiError ? error : new ApiError(String(error), 0)))
+                .finally(() => {
+                    this.refreshPromise = null;
+                });
         }
+        return this.refreshPromise;
     }
 
     async login(username: string, password: string): Promise<CurrentUser> {
@@ -256,6 +269,7 @@ export class ManagerClient {
         const body = await this.request("POST", "/internal/device-pairing-verifications/heartbeats", {
             body: JSON.stringify(heartbeat),
             headers: {"Content-Type": "application/json", [HEADER_DEVICE_PAIR_KEY]: pairKey},
+            skipSessionRefresh: true,
         });
         return parseJson<DeviceHeartbeatResponse>(body);
     }
