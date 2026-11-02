@@ -29,7 +29,7 @@ export type SendOutcome =
 
 type PendingScans = Record<ScanMode, ScanItem[]>;
 
-const EMPTY_PENDING: PendingScans = {COLLECT: [], PALLET: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: []};
+const EMPTY_PENDING: PendingScans = {COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: []};
 const DEFAULT_OPTIONS: ScanOptions = {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""};
 const HISTORY_LIMIT = 50;
 
@@ -68,6 +68,8 @@ const resolveInstallationId = async (): Promise<string> => {
     await writeSecret(KEYS.installationId, generatedId);
     return generatedId;
 };
+
+const HEARTBEAT_INTERVAL_MS = 10 * 60 * 1000;
 
 const deviceHeartbeat = (): DeviceHeartbeat => ({
     version: APP_VERSION,
@@ -317,6 +319,11 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 .then((response) => {
                     setConnection("online");
                     setUpdateRequired(Boolean(response.updateRequired));
+                    if (response.operatorSessionExpiresAt) {
+                        // The server extends the operator session on every heartbeat of a device in use.
+                        setOperatorSessionExpiresAt(response.operatorSessionExpiresAt);
+                        writeJson(KEYS.operatorSession, response.operatorSessionExpiresAt);
+                    }
                 })
                 .catch((error) => {
                     if (error instanceof ApiError && error.status === 0) {
@@ -328,12 +335,16 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 });
         };
         reportHeartbeat();
+        const timer = setInterval(reportHeartbeat, HEARTBEAT_INTERVAL_MS);
         const subscription = AppState.addEventListener("change", (state) => {
             if (state === "active") {
                 reportHeartbeat();
             }
         });
-        return () => subscription.remove();
+        return () => {
+            clearInterval(timer);
+            subscription.remove();
+        };
     }, [ready, client, pairKey, clearRegistration]);
 
     const addScan = useCallback((mode: ScanMode, rawCode: string): AddScanResult => {
