@@ -48,6 +48,7 @@ export const MODES: ModeMeta[] = [
     {mode: "COLLECT", label: "Odbiór", hint: "Paczki odebrane od klienta — numery śledzenia", icon: "collect", color: colors.info},
     {mode: "HANDOVER", label: "Doręczenie", hint: "Wydanie paczki odbiorcy — numery śledzenia, podpis odbiorcy", icon: "handover", color: colors.successText},
     {mode: "PALLET", label: "Paleta", hint: "Skan palety — jeden numer palety", icon: "pallet", color: colors.violet},
+    {mode: "PALLET_UNLOAD", label: "Rozładunek", hint: "Rozładunek palety w oddziale docelowym — jeden numer palety", icon: "pallet", color: colors.violet},
     {mode: "RETURN", label: "Zwrot", hint: "Zwrot przesyłek — numery śledzenia i token zwrotu", icon: "return", color: colors.warning},
     {mode: "REJECT", label: "Odmowa", hint: "Odmowa przyjęcia — numery śledzenia i powód", icon: "reject", color: "#F87171"},
     {mode: "MISS", label: "Nieobecny", hint: "Nieudane doręczenie — numery śledzenia", icon: "door", color: colors.textMuted},
