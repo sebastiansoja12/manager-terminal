@@ -44,7 +44,9 @@ const terminalRequest = (processType: string, device: DeviceInformation, content
 // Return, reject and missed delivery go through TerminalRequest; the manager resolves tracking numbers to shipments.
 export const modeIsDeliveryProcess = (mode: ScanMode) => mode === "RETURN" || mode === "REJECT" || mode === "MISS";
 
-export const modeIsSingleScan = (mode: ScanMode) => mode === "PALLET";
+export const modeIsPallet = (mode: ScanMode | null) => mode === "PALLET" || mode === "PALLET_UNLOAD";
+
+export const modeIsSingleScan = (mode: ScanMode) => modeIsPallet(mode);
 
 export const buildEnvelope = (mode: ScanMode,
                               device: DeviceInformation,
@@ -77,6 +79,12 @@ export const buildEnvelope = (mode: ScanMode,
                 + deviceXml("DeviceInformation", device)
                 + element("PalletTrackingNumber", items[0]?.code)
                 + `</PalletScanRequest>`);
+        case "PALLET_UNLOAD":
+            return envelope(
+                `<PalletUnloadRequest xmlns="${TERMINAL_NAMESPACE}">`
+                + deviceXml("DeviceInformation", device)
+                + element("PalletTrackingNumber", items[0]?.code)
+                + `</PalletUnloadRequest>`);
         case "REJECT":
             return envelope(terminalRequest("REJECT", device,
                 `<DeliveryRejectRequest><DeliveryRejectDetails>`
@@ -187,10 +195,11 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
         };
     }
 
-    if (mode === "PALLET") {
-        const response = node(body.PalletScanResponse);
+    if (modeIsPallet(mode)) {
+        const responseName = mode === "PALLET" ? "PalletScanResponse" : "PalletUnloadResponse";
+        const response = node(body[responseName]);
         if (!Object.keys(response).length) {
-            throw new TerminalFaultError("Brak PalletScanResponse w odpowiedzi");
+            throw new TerminalFaultError(`Brak ${responseName} w odpowiedzi`);
         }
         const details = list(response, "PalletScanResponseDetails", "PalletScanResponseDetail").map((detail) => ({
             code: text(detail, "TrackingNumber") || "",
@@ -200,6 +209,7 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
         const status = [
             text(response, "PalletStatus"),
             text(response, "AlreadyLoaded") === "true" ? "już załadowana" : null,
+            text(response, "AlreadyUnloaded") === "true" ? "już rozładowana" : null,
             text(response, "ErrorMessage"),
         ].filter(Boolean).join(" · ");
         return {

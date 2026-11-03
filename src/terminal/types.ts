@@ -1,4 +1,4 @@
-export type ScanMode = "COLLECT" | "PALLET" | "RETURN" | "REJECT" | "MISS" | "HANDOVER";
+export type ScanMode = "COLLECT" | "PALLET" | "PALLET_UNLOAD" | "RETURN" | "REJECT" | "MISS" | "HANDOVER";
 
 export type DeviceInformation = {
     version: string;
