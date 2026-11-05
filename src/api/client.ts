@@ -3,6 +3,7 @@ import type {ChatConversationApi, ChatMessageApi, ChatUserApi} from "../terminal
 import {pickupPointsQuery} from "../terminal/pickupPoints";
 import type {PickupPoint, PickupPointPage} from "../terminal/pickupPoints";
 import type {Carrier, SupplierProfile} from "../terminal/vehicle";
+import type {PositionSample} from "../terminal/tracking";
 import type {AttemptStatus, Delivery, DeliverySignature} from "../terminal/deliveries";
 import type {ProcessLog, ProcessLogPage} from "../terminal/processes";
 import {buildEnvelope, findFaultMessage, parseEnvelope, TerminalFaultError} from "../terminal/soap";
@@ -343,6 +344,27 @@ export class ManagerClient {
 
     async carriers(): Promise<Carrier[]> {
         return parseJson<Carrier[]>(await this.request("GET", "/carriers"));
+    }
+
+    async startTrackingSession(deviceId: string, vehicleId: number | string | null): Promise<string> {
+        // Large vehicle ids arrive as strings; they are written back as JSON numbers without going through a double.
+        const vehicle = vehicleId !== null && /^\d+$/.test(String(vehicleId)) ? `{"value":${vehicleId}}` : "null";
+        const body = await this.request("POST", "/fleet-tracking/sessions", {
+            body: `{"deviceId":${JSON.stringify({value: deviceId})},"vehicleId":${vehicle}}`,
+            headers: {"Content-Type": "application/json"},
+        });
+        return String(parseJson<{value: number | string}>(body).value);
+    }
+
+    async reportPositions(sessionId: string, positions: PositionSample[]): Promise<void> {
+        await this.request("POST", `/fleet-tracking/sessions/${encodeURIComponent(sessionId)}/positions`, {
+            body: JSON.stringify({positions}),
+            headers: {"Content-Type": "application/json"},
+        });
+    }
+
+    async finishTrackingSession(sessionId: string): Promise<void> {
+        await this.request("POST", `/fleet-tracking/sessions/${encodeURIComponent(sessionId)}/finish`);
     }
 
     async supplierDeliveries(supplierId: number | string, limit = 50): Promise<Delivery[]> {
