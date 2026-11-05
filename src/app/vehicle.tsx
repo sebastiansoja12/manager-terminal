@@ -3,6 +3,7 @@ import {ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {ApiError} from "../api/client";
 import {useTerminal} from "../state/TerminalContext";
+import {useTracking} from "../state/TrackingContext";
 import {
     AssignedVehicle,
     SupplierProfile,
@@ -14,7 +15,7 @@ import {
     label,
     vehicleMakeModel,
 } from "../terminal/vehicle";
-import {Banner, Card, IconButton, Pill, SectionLabel} from "../ui/components";
+import {Banner, Button, Card, IconButton, Pill, SectionLabel} from "../ui/components";
 import {Icon} from "../ui/Icon";
 import {colors, radius, spacing, typography} from "../ui/theme";
 
@@ -32,6 +33,9 @@ function Row({label: title, value}: {label: string; value?: string | null}) {
     );
 }
 
+const formatTime = (iso: string) =>
+    new Date(iso).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
+
 export default function VehicleScreen() {
     const insets = useSafeAreaInsets();
     const {client, supplierConfiguration} = useTerminal();
@@ -40,6 +44,7 @@ export default function VehicleScreen() {
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [notSupplier, setNotSupplier] = useState(false);
+    const {tracking, busy: trackingBusy, error: trackingError, start: startRoute, stop: stopRoute} = useTracking();
     const knownSupplierCode = supplierConfiguration?.supplierCode || null;
 
     const fetchVehicle = useCallback(() => {
@@ -129,6 +134,35 @@ export default function VehicleScreen() {
                 )
             ) : null}
 
+            {profile ? (
+                <Card>
+                    <View style={styles.cardHeader}>
+                        <View style={styles.cardHeaderText}>
+                            <SectionLabel>Śledzenie trasy</SectionLabel>
+                            <Text style={styles.title}>{tracking ? "Trasa w toku" : "Trasa nie jest śledzona"}</Text>
+                        </View>
+                        <Pill tone={tracking ? "success" : "neutral"} dot label={tracking ? "GPS aktywny" : "GPS wyłączony"}/>
+                    </View>
+                    {tracking ? (
+                        <>
+                            <Row label="Start" value={formatTime(tracking.startedAt)}/>
+                            <Row label="Ostatnia wysyłka" value={tracking.lastSentAt ? formatTime(tracking.lastSentAt) : "Jeszcze nie wysłano"}/>
+                            <Row label="Punkty do wysłania" value={String(tracking.buffer.length)}/>
+                        </>
+                    ) : (
+                        <Text style={styles.trackingHint}>Po rozpoczęciu trasy dyspozytor widzi pozycję auta na mapie. Lokalizacja jest wysyłana tylko do jej zakończenia, gdy aplikacja jest otwarta.</Text>
+                    )}
+                    {trackingError ? <Text style={styles.warning}>{trackingError}</Text> : null}
+                    <Button
+                        label={tracking ? "Zakończ trasę" : "Rozpocznij trasę"}
+                        icon={tracking ? "close" : "navigate"}
+                        variant={tracking ? "danger" : "primary"}
+                        loading={trackingBusy}
+                        onPress={() => (tracking ? stopRoute() : startRoute(profile.vehicleId?.value ?? null))}
+                    />
+                </Card>
+            ) : null}
+
             {carrier ? (
                 <Card>
                     <View style={styles.cardHeader}>
@@ -211,5 +245,6 @@ const styles = StyleSheet.create({
         color: colors.textSecondary, fontSize: 13, paddingHorizontal: spacing.sm, paddingVertical: 3,
         borderRadius: radius.sm, backgroundColor: colors.surfaceRaised, ...typography.code,
     },
+    trackingHint: {color: colors.textSecondary, fontSize: 14, lineHeight: 20},
     footnote: {color: colors.textMuted, fontSize: 13, textAlign: "center"},
 });
