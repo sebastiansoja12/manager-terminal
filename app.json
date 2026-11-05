@@ -40,6 +40,12 @@
       ],
       "expo-secure-store",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Aplikacja używa lokalizacji, aby dyspozytor widział pozycję pojazdu podczas trasy."
+        }
+      ],
+      [
         "expo-build-properties",
         {
           "android": {
