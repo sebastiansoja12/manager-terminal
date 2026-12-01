@@ -1,4 +1,5 @@
 import React from "react";
+import {colors} from "./theme";
 import Svg, {Circle, Path, Rect} from "react-native-svg";
 
 // Line icons in the Lucide style (24×24 grid, round caps), drawn with react-native-svg.
@@ -8,6 +9,7 @@ type Shape =
     | {x: number; y: number; width: number; height: number; rx?: number};
 
 const ICONS = {
+    grid: [{x: 3, y: 3, width: 7, height: 7, rx: 1.5}, {x: 14, y: 3, width: 7, height: 7, rx: 1.5}, {x: 3, y: 14, width: 7, height: 7, rx: 1.5}, {x: 14, y: 14, width: 7, height: 7, rx: 1.5}],
     home: [{d: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1Z"}],
     scan: [
         {d: "M3 7V5a2 2 0 0 1 2-2h2"}, {d: "M17 3h2a2 2 0 0 1 2 2v2"}, {d: "M21 17v2a2 2 0 0 1-2 2h-2"},
@@ -27,8 +29,11 @@ const ICONS = {
     logout: [{d: "M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"}, {d: "m16 17 5-5-5-5"}, {d: "M21 12H9"}],
     back: [{d: "m15 18-6-6 6-6"}],
     chevronRight: [{d: "m9 18 6-6-6-6"}],
+    chevronUp: [{d: "m6 15 6-6 6 6"}],
+    chevronDown: [{d: "m6 9 6 6 6-6"}],
     arrowRight: [{d: "M5 12h14"}, {d: "m13 6 6 6-6 6"}],
     check: [{d: "M20 6 9 17l-5-5"}],
+    star: [{d: "m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9Z"}],
     close: [{d: "M18 6 6 18"}, {d: "m6 6 12 12"}],
     trash: [{d: "M3 6h18"}, {d: "M8 6V4h8v2"}, {d: "M19 6l-1 14H6L5 6"}],
     alert: [{cx: 12, cy: 12, r: 9}, {d: "M12 8v5"}, {d: "M12 16h.01"}],
@@ -73,7 +78,7 @@ type Props = {
     strokeWidth?: number;
 };
 
-export function Icon({name, size = 22, color = "#F1F5F9", strokeWidth = 2}: Props) {
+export function Icon({name, size = 22, color = colors.text, strokeWidth = 2}: Props) {
     const shapes: Shape[] = ICONS[name];
     return (
         <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={strokeWidth}

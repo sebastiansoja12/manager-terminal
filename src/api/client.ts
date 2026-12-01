@@ -1,3 +1,5 @@
+import {readAnnouncements, readMaintenanceStatus} from "../terminal/announcements";
+import type {Announcement, MaintenanceStatus} from "../terminal/announcements";
 import {parseJson} from "./json";
 import type {ChatConversationApi, ChatMessageApi, ChatUserApi} from "../terminal/chat";
 import {pickupPointsQuery} from "../terminal/pickupPoints";
@@ -6,8 +8,12 @@ import type {Carrier, SupplierProfile} from "../terminal/vehicle";
 import type {PositionSample} from "../terminal/tracking";
 import type {AttemptStatus, Delivery, DeliverySignature} from "../terminal/deliveries";
 import type {ProcessLog, ProcessLogPage} from "../terminal/processes";
+import {incidentCommentBody, incidentResolutionBody, incidentReopenBody, incidentPhotoFilename, incidentReportBody, validateIncidentPhoto} from "../terminal/incidents";
+import type {Incident, IncidentId, IncidentPage, IncidentPhoto, IncidentReport, IncidentShipment, TerminalIncidentResolution} from "../terminal/incidents";
 import {buildEnvelope, findFaultMessage, parseEnvelope, TerminalFaultError} from "../terminal/soap";
 import type {ShipmentLookupDetails} from "../terminal/shipmentLookup";
+import type {PalletDetails, PalletHistoryEntry} from "../terminal/pallet";
+import type {DeliveryHistoryEntry, DeliveryRelation} from "../terminal/deliveryHistory";
 import type {ConfigurationRevision, SubstituteCandidate, SupplierConfiguration, SupplierConfigurationUpdate} from "../terminal/supplierConfiguration";
 import type {DeviceInformation, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
 
@@ -89,6 +95,7 @@ const SOAP_ACTIONS: Record<ScanMode, string> = {
     REJECT: "processTerminal",
     MISS: "processTerminal",
     HANDOVER: "processHandover",
+    OUT_FOR_DELIVERY: "processOutForDelivery",
 };
 
 export const normalizeServerUrl = (value: string) => {
@@ -133,7 +140,7 @@ const extractMessage = (body: string, status: number): string => {
 };
 
 type RequestOptions = {
-    body?: string;
+    body?: BodyInit;
     headers?: Record<string, string>;
     retried?: boolean;
     // Pair-key endpoints authenticate the device, so their 401 says nothing about the user session.
@@ -234,10 +241,13 @@ export class ManagerClient {
         return this.me();
     }
 
-    async logout(): Promise<void> {
+    async logout(requireServerConfirmation = false): Promise<void> {
         try {
             await this.request("POST", "/auth/logout");
-        } catch {
+        } catch (error) {
+            if (requireServerConfirmation) {
+                throw error;
+            }
         }
     }
 
@@ -278,6 +288,55 @@ export class ManagerClient {
     async shipmentByTrackingNumber(trackingNumber: string): Promise<ShipmentLookupDetails> {
         const path = `/shipments/tracking-numbers/${encodeURIComponent(trackingNumber)}/control-center`;
         return parseJson<ShipmentLookupDetails>(await this.request("GET", path));
+    }
+
+    async incidentShipment(trackingNumber: string): Promise<IncidentShipment> {
+        return parseJson<IncidentShipment>(await this.request("GET", `/shipments/tracking-numbers/${encodeURIComponent(trackingNumber)}`));
+    }
+
+    async shipmentIncidents(shipmentId: string, page = 0): Promise<IncidentPage> {
+        return parseJson<IncidentPage>(await this.request("GET", `/incidents?shipmentId=${encodeURIComponent(shipmentId)}&page=${page}&size=20`));
+    }
+
+    async myIncidents(page = 0): Promise<IncidentPage> {
+        return parseJson<IncidentPage>(await this.request("GET", `/incidents?assignedToMe=true&page=${page}&size=20`));
+    }
+
+    async incident(incidentId: string): Promise<Incident> {
+        return parseJson<Incident>(await this.request("GET", `/incidents/${encodeURIComponent(incidentId)}`));
+    }
+
+    async reportIncident(report: IncidentReport): Promise<IncidentId> {
+        return parseJson<IncidentId>(await this.request("POST", "/incidents", {
+            body: incidentReportBody(report), headers: {"Content-Type": "application/json"},
+        }));
+    }
+
+    async commentIncident(incidentId: string, text: string): Promise<void> {
+        await this.request("POST", `/incidents/${encodeURIComponent(incidentId)}/comments`, {
+            body: incidentCommentBody(text), headers: {"Content-Type": "application/json"},
+        });
+    }
+
+    async resolveIncident(incidentId: string, resolution: TerminalIncidentResolution, note: string): Promise<void> {
+        await this.request("POST", `/incidents/${encodeURIComponent(incidentId)}/resolve`, {body: incidentResolutionBody(resolution, note), headers: {"Content-Type": "application/json"}});
+    }
+
+    async reopenIncident(incidentId: string, reason: string): Promise<void> {
+        await this.request("POST", `/incidents/${encodeURIComponent(incidentId)}/reopen`, {body: incidentReopenBody(reason), headers: {"Content-Type": "application/json"}});
+    }
+
+    async uploadIncidentPhoto(shipmentId: string, incidentId: string, photo: IncidentPhoto): Promise<void> {
+        validateIncidentPhoto(photo);
+        const filename = incidentPhotoFilename(incidentId, photo);
+        const body = new FormData();
+        if (photo.uri.startsWith("data:")) {
+            const blob = await (await fetch(photo.uri)).blob();
+            body.append("file", blob, filename);
+        } else {
+            body.append("file", {uri: photo.uri, name: filename, type: "image/jpeg"} as unknown as Blob);
+        }
+        await this.request("POST", `/shipments/${encodeURIComponent(shipmentId)}/photos`, {body});
     }
 
     async myConfiguration(): Promise<SupplierConfiguration> {
@@ -330,8 +389,8 @@ export class ManagerClient {
         return parseJson<ChatMessageApi>(response);
     }
 
-    async pickupPoints(query: string, collectionOnly: boolean): Promise<PickupPointPage> {
-        return parseJson<PickupPointPage>(await this.request("GET", `/pickup-points?${pickupPointsQuery(query, collectionOnly)}`));
+    async pickupPoints(query: string, collectionOnly: boolean, page = 0): Promise<PickupPointPage> {
+        return parseJson<PickupPointPage>(await this.request("GET", `/pickup-points?${pickupPointsQuery(query, collectionOnly, 50, page)}`));
     }
 
     async pickupPoint(pickupPointId: string): Promise<PickupPoint> {
@@ -367,8 +426,14 @@ export class ManagerClient {
         await this.request("POST", `/fleet-tracking/sessions/${encodeURIComponent(sessionId)}/finish`);
     }
 
-    async supplierDeliveries(supplierId: number | string, limit = 50): Promise<Delivery[]> {
-        return parseJson<Delivery[]>(await this.request("GET", `/deliveries?supplierId=${encodeURIComponent(String(supplierId))}&limit=${limit}`));
+    async supplierDeliveries(supplierId: number | string, limit = 50, offset = 0): Promise<Delivery[]> {
+        return parseJson<Delivery[]>(await this.request("GET", `/deliveries?supplierId=${encodeURIComponent(String(supplierId))}&limit=${limit}&offset=${offset}`));
+    }
+
+    async deliveryByTrackingNumber(trackingNumber: string): Promise<Delivery> {
+        const shipment = parseJson<{shipmentId: {value: number | string}}>(await this.request(
+            "GET", `/shipments/tracking-numbers/${encodeURIComponent(trackingNumber)}`));
+        return parseJson<Delivery>(await this.request("GET", `/deliveries/by-shipment/${encodeURIComponent(String(shipment.shipmentId.value))}`));
     }
 
     async delivery(deliveryId: string): Promise<Delivery> {
@@ -379,8 +444,28 @@ export class ManagerClient {
         return parseJson<DeliverySignature>(await this.request("GET", `/deliveries/${encodeURIComponent(deliveryId)}/signature`));
     }
 
+    async deliveryHistory(deliveryId: string): Promise<DeliveryHistoryEntry[]> {
+        return parseJson<DeliveryHistoryEntry[]>(await this.request("GET", `/deliveries/${encodeURIComponent(deliveryId)}/history`));
+    }
+
+    async relatedDeliveries(deliveryId: string): Promise<DeliveryRelation[]> {
+        return parseJson<DeliveryRelation[]>(await this.request("GET", `/deliveries/${encodeURIComponent(deliveryId)}/related`));
+    }
+
     async shipmentById(shipmentId: string): Promise<ShipmentLookupDetails> {
         return parseJson<ShipmentLookupDetails>(await this.request("GET", `/shipments/${encodeURIComponent(shipmentId)}/control-center`));
+    }
+
+    async palletByTrackingNumber(trackingNumber: string): Promise<PalletDetails> {
+        return parseJson<PalletDetails>(await this.request("GET", `/pallets/tracking/${encodeURIComponent(trackingNumber)}`));
+    }
+
+    async palletById(palletId: string): Promise<PalletDetails> {
+        return parseJson<PalletDetails>(await this.request("GET", `/pallets/${encodeURIComponent(palletId)}`));
+    }
+
+    async palletHistory(palletId: string): Promise<PalletHistoryEntry[]> {
+        return parseJson<PalletHistoryEntry[]>(await this.request("GET", `/pallets/${encodeURIComponent(palletId)}/history`));
     }
 
     async registerDeliveryAttempt(deliveryId: string, deliveryStatus: AttemptStatus, comment: string | null): Promise<Delivery> {
@@ -397,6 +482,14 @@ export class ManagerClient {
             headers: {"Content-Type": "application/json"},
         });
         return parseJson<Delivery>(body);
+    }
+
+    async currentAnnouncements(): Promise<Announcement[]> {
+        return readAnnouncements(parseJson<unknown>(await this.request("GET", "/announcements/current")));
+    }
+
+    async maintenanceStatus(): Promise<MaintenanceStatus> {
+        return readMaintenanceStatus(parseJson<unknown>(await this.request("GET", "/maintenance")));
     }
 
     async myProcesses(page = 0, size = 20): Promise<ProcessLogPage> {

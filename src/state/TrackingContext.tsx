@@ -1,6 +1,5 @@
 import * as Location from "expo-location";
 import React, {createContext, useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
-import {ApiError} from "../api/client";
 import {isTransientSendError} from "../terminal/outbox";
 import {
     FLUSH_INTERVAL_MS,
@@ -8,6 +7,8 @@ import {
     LOCATION_INTERVAL_MS,
     TrackingState,
     acknowledgeBatch,
+    completeTrackingSession,
+    isGoneTrackingSession,
     nextBatch,
     recordReading,
     startTracking,
@@ -18,18 +19,15 @@ import {useTerminal} from "./TerminalContext";
 const TRACKING_KEY = "terminal.fleetTracking";
 
 type TrackingContextState = {
+    ready: boolean;
     tracking: TrackingState | null;
     busy: boolean;
     error: string | null;
     start: (vehicleId: number | string | null) => Promise<void>;
-    stop: () => Promise<void>;
+    stop: () => Promise<boolean>;
 };
 
 const TrackingContext = createContext<TrackingContextState | null>(null);
-
-// The manager rejects positions for a finished, unknown or foreign session; retrying will not help.
-const isSessionGone = (error: unknown) =>
-    error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 409);
 
 export function TrackingProvider({children}: {children: React.ReactNode}) {
     const {client, device, user} = useTerminal();
@@ -38,7 +36,8 @@ export function TrackingProvider({children}: {children: React.ReactNode}) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const trackingRef = useRef<TrackingState | null>(null);
-    const flushingRef = useRef(false);
+    const flushingRef = useRef<Promise<boolean> | null>(null);
+    const stoppingRef = useRef(false);
 
     const store = useCallback((next: TrackingState | null) => {
         trackingRef.current = next;
@@ -60,30 +59,37 @@ export function TrackingProvider({children}: {children: React.ReactNode}) {
         });
     }, []);
 
-    const flush = useCallback(async () => {
+    const flush = useCallback((): Promise<boolean> => {
+        if (flushingRef.current) {
+            return flushingRef.current;
+        }
         const current = trackingRef.current;
-        if (!client || !current || flushingRef.current) {
-            return;
+        if (!current) {
+            return Promise.resolve(true);
+        }
+        if (!client) {
+            return Promise.resolve(false);
         }
         const batch = nextBatch(current);
         if (!batch.length) {
-            return;
+            return Promise.resolve(true);
         }
-        flushingRef.current = true;
-        try {
-            await client.reportPositions(current.sessionId, batch);
-            update((latest) => acknowledgeBatch(latest, batch));
+        const request = client.reportPositions(current.sessionId, batch).then(() => {
+            update((latest) => latest.sessionId === current.sessionId ? acknowledgeBatch(latest, batch) : latest);
             setError(null);
-        } catch (exception) {
-            if (isSessionGone(exception)) {
-                store(null);
-                setError("Trasa została zakończona w managerze. Rozpocznij ją ponownie.");
+            return true;
+        }).catch((exception: unknown) => {
+            if (isGoneTrackingSession(exception)) {
+                if (trackingRef.current?.sessionId === current.sessionId) { store(null); }
+                setError("Zapisana sesja GPS została zakończona lub nie należy do tego operatora.");
+                return true;
             } else if (!isTransientSendError(exception)) {
                 setError((exception as Error).message);
             }
-        } finally {
-            flushingRef.current = false;
-        }
+            return false;
+        }).finally(() => { flushingRef.current = null; });
+        flushingRef.current = request;
+        return request;
     }, [client, store, update]);
 
     const sessionId = tracking?.sessionId || null;
@@ -96,7 +102,9 @@ export function TrackingProvider({children}: {children: React.ReactNode}) {
         let cancelled = false;
         Location.watchPositionAsync(
             {accuracy: Location.Accuracy.High, timeInterval: LOCATION_INTERVAL_MS, distanceInterval: LOCATION_DISTANCE_METERS},
-            (reading) => update((current) => recordReading(current, reading)),
+            (reading) => {
+                if (!stoppingRef.current) { update((current) => recordReading(current, reading)); }
+            },
             (reason) => setError(`Błąd GPS: ${reason}`),
         ).then((created) => {
             if (cancelled) {
@@ -134,29 +142,43 @@ export function TrackingProvider({children}: {children: React.ReactNode}) {
     }, [client, device, store]);
 
     const stop = useCallback(async () => {
-        const current = trackingRef.current;
-        if (!client || !current) {
-            return;
+        if (!loaded) {
+            return false;
         }
+        const current = trackingRef.current;
+        if (!current) {
+            return true;
+        }
+        if (!client || stoppingRef.current) {
+            return false;
+        }
+        stoppingRef.current = true;
         setBusy(true);
         try {
-            await flush();
-            await client.finishTrackingSession(current.sessionId);
+            if (!await completeTrackingSession(() => trackingRef.current, flush,
+                (sessionId) => client.finishTrackingSession(sessionId))) {
+                setError("Nie wysłano wszystkich pozycji GPS. Trasa pozostaje aktywna — spróbuj ponownie po odzyskaniu połączenia.");
+                return false;
+            }
             store(null);
             setError(null);
+            return true;
         } catch (exception) {
-            if (isSessionGone(exception)) {
+            if (isGoneTrackingSession(exception)) {
                 store(null);
                 setError(null);
+                return true;
             } else {
                 setError(`Nie udało się zakończyć trasy: ${(exception as Error).message}`);
+                return false;
             }
         } finally {
+            stoppingRef.current = false;
             setBusy(false);
         }
-    }, [client, flush, store]);
+    }, [client, flush, store, loaded]);
 
-    const value = useMemo(() => ({tracking, busy, error, start, stop}), [tracking, busy, error, start, stop]);
+    const value = useMemo(() => ({ready: loaded, tracking, busy, error, start, stop}), [loaded, tracking, busy, error, start, stop]);
 
     return <TrackingContext.Provider value={value}>{children}</TrackingContext.Provider>;
 }

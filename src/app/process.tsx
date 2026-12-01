@@ -1,12 +1,14 @@
-import {router, Stack, useLocalSearchParams} from "expo-router";
-import React, {useCallback, useEffect, useState} from "react";
-import {ActivityIndicator, ScrollView, StyleSheet, Text, View} from "react-native";
+import {router, Stack, useFocusEffect, useLocalSearchParams} from "expo-router";
+import React, {useCallback, useRef, useState} from "react";
+import {ActivityIndicator, AppState, ScrollView, StyleSheet, Text, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {ApiError} from "../api/client";
+import {ApiError, ManagerClient} from "../api/client";
 import {useTerminal} from "../state/TerminalContext";
-import {ProcessParcel, ProcessSummary, outcomeTone, parcelCount, summarizeProcess} from "../terminal/processes";
+import {filterProcessParcels, ProcessParcel, ProcessSummary, outcomeTone, processResultReport, summarizeProcess} from "../terminal/processes";
+import type {ProcessParcelFilter} from "../terminal/processes";
 import {formatDateTime} from "../terminal/shipmentLookup";
-import {Banner, Button, Card, Pill, SectionLabel} from "../ui/components";
+import {Banner, Button, Card, Chip, Field, Pill, SectionLabel} from "../ui/components";
+import {ReportButton} from "../ui/ReportButton";
 import {Icon} from "../ui/Icon";
 import {colors, modeMeta, radius, spacing, typography} from "../ui/theme";
 
@@ -50,35 +52,52 @@ function ParcelRow({parcel}: {parcel: ProcessParcel}) {
 }
 
 export default function ProcessScreen() {
-    const insets = useSafeAreaInsets();
-    const {client} = useTerminal();
+    const {client, user, serverUrl} = useTerminal();
     const {processId} = useLocalSearchParams<{processId: string}>();
+    return client && user && processId ? <ProcessWorkspace key={JSON.stringify([serverUrl, user.userId.value, processId])} client={client} processId={processId}/>
+        : <Banner tone="warning" title="Zaloguj się i wybierz proces"/>;
+}
+function ProcessWorkspace({client, processId}: {client: ManagerClient; processId: string}) {
+    const insets = useSafeAreaInsets();
     const [process, setProcess] = useState<ProcessSummary | null>(null);
+    const processRef = useRef<ProcessSummary | null>(null);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [query, setQuery] = useState("");
+    const [filter, setFilter] = useState<ProcessParcelFilter>("ALL");
+    const focused = useRef(false);
+    const generation = useRef(0);
+    const refreshingRef = useRef(false);
 
-    const fetchProcess = useCallback(() => {
-        if (!client || !processId) {
-            return;
-        }
-        client.process(processId)
-            .then((loaded) => {
-                setProcess(summarizeProcess(loaded));
-                setError(null);
-            })
-            .catch((exception: Error) => setError(exception instanceof ApiError && exception.status === 404
-                ? "Nie znaleziono tej operacji."
-                : exception.message))
-            .finally(() => setLoading(false));
+    const fetchProcess = useCallback(async () => {
+        if (refreshingRef.current) { return; }
+        refreshingRef.current = true;
+        const current = ++generation.current;
+        const active = () => focused.current && generation.current === current;
+        setRefreshing(true);
+        try {
+            const loaded = summarizeProcess(await client.process(processId));
+            if (active()) { processRef.current = loaded; setProcess(loaded); setError(null); }
+        } catch (exception) {
+            if (active()) {
+                setError(exception instanceof ApiError && exception.status === 404 ? "Nie znaleziono tej operacji." : (exception as Error).message);
+                if (exception instanceof ApiError && [401, 403, 404].includes(exception.status)) { processRef.current = null; setProcess(null); }
+            }
+        } finally { if (active()) { refreshingRef.current = false; setRefreshing(false); setLoading(false); } }
     }, [client, processId]);
 
-    useEffect(() => {
-        fetchProcess();
-    }, [fetchProcess]);
+    useFocusEffect(useCallback(() => {
+        focused.current = true; void fetchProcess();
+        let foreground = AppState.currentState === "active";
+        const refreshPending = () => { if (foreground && processRef.current?.outcome === "PENDING") { void fetchProcess(); } };
+        const timer = setInterval(refreshPending, 10000);
+        const subscription = AppState.addEventListener("change", (state) => { foreground = state === "active"; refreshPending(); });
+        return () => { focused.current = false; generation.current++; refreshingRef.current = false; clearInterval(timer); subscription.remove(); };
+    }, [fetchProcess]));
 
     const retry = () => {
-        setLoading(true);
-        fetchProcess();
+        void fetchProcess();
     };
 
     if (loading) {
@@ -97,10 +116,13 @@ export default function ProcessScreen() {
     const meta = process.mode ? modeMeta(process.mode) : null;
     const tone = outcomeTone(process.outcome);
     const succeeded = process.parcels.filter((parcel) => parcel.success === true).length;
+    const visible = filterProcessParcels(process.parcels, query, filter);
 
     return (
-        <ScrollView style={styles.root} contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
+        <ScrollView style={styles.root} contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]} keyboardShouldPersistTaps="handled">
             <Stack.Screen options={{title: meta?.label || "Operacja"}}/>
+            <Button label="Odśwież wynik procesu" icon="refresh" variant="secondary" loading={refreshing} onPress={retry}/>
+            {error ? <Banner tone="warning" title="Nie odświeżono wyniku" description={`${error}. Pokazujemy ostatnio odczytany wynik.`}/> : null}
 
             <Card>
                 <View style={styles.header}>
@@ -120,17 +142,27 @@ export default function ProcessScreen() {
                 title={process.outcomeLabel}
                 description={process.problem || OUTCOME_DESCRIPTIONS[process.outcome]}
             />
+            {process.outcome === "PENDING" ? <Text style={styles.empty}>Wynik odświeża się co 10 sekund, gdy oglądasz ten ekran w aktywnej aplikacji.</Text> : null}
+            {process.palletCode ? <Button label="Sprawdź paletę tego procesu" icon="pallet" variant="secondary"
+                onPress={() => router.push({pathname: "/pallet-lookup", params: {code: process.palletCode!}})}/> : null}
+            <Field label="Szukaj w wyniku" icon="search" placeholder="Numer paczki, nowy numer lub komunikat" value={query} onChangeText={setQuery}/>
+            <View style={styles.filters}>
+                {([{value: "ALL", label: "Wszystkie"}, {value: "FAILED", label: "Błędy"}, {value: "SUCCESS", label: "Udane"}, {value: "PENDING", label: "Bez potwierdzenia"}] as const)
+                    .map((entry) => <Chip key={entry.value} label={entry.label} selected={filter === entry.value} onPress={() => setFilter(entry.value)}/>)}
+            </View>
+            <ReportButton title="Wynik procesu" filename="manager-wynik-procesu.txt" disabled={refreshing || Boolean(error)} message={processResultReport(process, visible)}/>
 
             {process.parcels.length ? (
                 <Card>
                     <SectionLabel right={<Pill label={`${succeeded}/${process.parcels.length} udanych`}/>}>
-                        {`Paczki (${parcelCount(process.parcels.length)})`}
+                        {`Paczki (${visible.length}/${process.parcels.length})`}
                     </SectionLabel>
-                    {process.parcels.map((parcel, index) => (
+                    {visible.map((parcel, index) => (
                         <View key={`${parcel.trackingNumber}-${index}`} style={index ? styles.separated : undefined}>
                             <ParcelRow parcel={parcel}/>
                         </View>
                     ))}
+                    {!visible.length ? <Text style={styles.empty}>Brak pozycji pasujących do filtra i wyszukiwania.</Text> : null}
                 </Card>
             ) : (
                 <Text style={styles.empty}>Ta operacja nie dotyczyła konkretnych paczek.</Text>
@@ -143,6 +175,7 @@ const styles = StyleSheet.create({
     root: {flex: 1, backgroundColor: colors.background},
     loader: {flex: 1, backgroundColor: colors.background},
     content: {padding: spacing.lg, gap: spacing.md},
+    filters: {flexDirection: "row", flexWrap: "wrap", gap: spacing.sm},
     header: {flexDirection: "row", alignItems: "center", gap: spacing.md},
     headerIcon: {
         width: 52, height: 52, borderRadius: radius.lg, backgroundColor: colors.surfaceRaised,

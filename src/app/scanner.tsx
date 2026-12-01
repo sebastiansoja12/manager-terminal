@@ -9,7 +9,7 @@ import {modeIsDeliveryProcess, modeIsPallet, modeIsSingleScan, TerminalFaultErro
 import {isScanRequired, isSignatureRequired} from "../terminal/supplierConfiguration";
 import type {ScanMode, TerminalResult} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
-import {Banner, BannerTone, Button, Card, Chip, Field, IconButton, SectionLabel} from "../ui/components";
+import {Banner, BannerTone, Button, Card, Chip, Disclosure, Field, IconButton, SectionLabel} from "../ui/components";
 import {Icon, IconName} from "../ui/Icon";
 import {SignaturePad} from "../ui/SignaturePad";
 import {colors, MODES, modeLabel, modeMeta, radius, spacing, typography} from "../ui/theme";
@@ -27,12 +27,13 @@ const scanFeedback: Record<AddScanResult, {tone: BannerTone; title: string}> = {
     added: {tone: "success", title: "Dodano"},
     replaced: {tone: "info", title: "Zastąpiono poprzedni skan"},
     duplicate: {tone: "warning", title: "Już zeskanowano"},
+    queued: {tone: "warning", title: "Ten kod czeka już na wysłanie w tym trybie"},
     invalid: {tone: "danger", title: "Nieprawidłowy kod"},
 };
 
 const feedbackPalette: Record<BannerTone, {background: string; border: string; badge: string; icon: IconName; iconColor: string; text: string}> = {
-    success: {background: colors.successSurface, border: colors.success, badge: colors.success, icon: "check", iconColor: "#052E16", text: "#BBF7D0"},
-    info: {background: colors.infoSurface, border: colors.info, badge: colors.info, icon: "refresh", iconColor: "#082F49", text: colors.infoText},
+    success: {background: colors.successSurface, border: colors.success, badge: colors.success, icon: "check", iconColor: colors.primaryText, text: colors.successText},
+    info: {background: colors.infoSurface, border: colors.info, badge: colors.info, icon: "refresh", iconColor: colors.primaryText, text: colors.infoText},
     warning: {background: colors.warningSurface, border: colors.warning, badge: colors.warning, icon: "alert", iconColor: colors.primaryText, text: colors.warningText},
     danger: {background: colors.dangerSurface, border: colors.danger, badge: colors.danger, icon: "close", iconColor: "#FFFFFF", text: colors.dangerText},
 };
@@ -77,7 +78,7 @@ export default function ScannerScreen() {
     const insets = useSafeAreaInsets();
     const {
         pending, options, setOptions, addScan, removeScan, clearScans, send, logout, deregister, supplierConfiguration,
-        setLastMode, cameraPreferred, setCameraPreferred, outbox,
+        setLastMode, cameraPreferred, setCameraPreferred, outbox, outboxPaused,
     } = useTerminal();
     const params = useLocalSearchParams<{mode?: string}>();
     const mode: ScanMode = MODES.find((entry) => entry.mode === params.mode)?.mode || "COLLECT";
@@ -194,7 +195,8 @@ export default function ScannerScreen() {
                 setFeedback({
                     tone: "warning",
                     title: "Brak połączenia — zapisano w kolejce",
-                    description: `${outcome.entry.items.length} szt. wyślemy automatycznie, gdy wróci sieć.`,
+                    description: outboxPaused ? `${outcome.entry.items.length} szt. czeka na ręczne ponowienie lub wznowienie automatycznej wysyłki.`
+                        : `${outcome.entry.items.length} szt. wyślemy automatycznie, gdy wróci sieć.`,
                 });
                 haptic("warning");
                 return;
@@ -242,8 +244,8 @@ export default function ScannerScreen() {
                 ),
             }}/>
             <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modes}
-                            accessibilityRole="tablist" style={styles.modesScroll}>
+                <Disclosure title="Zmień operację" hint={`Teraz: ${meta.label}`}>
+                <View style={styles.modeChoices}>
                     {MODES.map((entry) => {
                         const count = pending[entry.mode].length;
                         return (
@@ -257,9 +259,12 @@ export default function ScannerScreen() {
                             />
                         );
                     })}
-                </ScrollView>
+                </View>
+                </Disclosure>
 
                 {cameraPreferred ? <BarcodeCamera height={240} onScan={handleCameraScan}/> : null}
+                {queuedForMode ? <Button label="Sprawdź kody oczekujące w kolejce" icon="history" variant="secondary"
+                    onPress={() => router.push({pathname: "/history", params: {queued: "1"}})}/> : null}
 
                 {feedback ? <ScanFeedback feedback={feedback}/> : (
                     <Text style={styles.hint}>{meta.hint}</Text>
@@ -283,8 +288,7 @@ export default function ScannerScreen() {
                             submitBehavior="submit"
                             {...WEB_KEEP_FOCUS_ON_SUBMIT}
                             returnKeyType="done"
-                            autoFocus
-                            placeholder={`${fieldLabel} — zeskanuj lub wpisz`}
+                            placeholder={fieldLabel}
                             showSoftInputOnFocus={softKeyboard && !cameraPreferred}
                             onPressIn={showKeyboard}
                         />
@@ -348,6 +352,7 @@ export default function ScannerScreen() {
                         />
                         <SignaturePad
                             key={signatureKey}
+                            value={options.signature}
                             required={signatureRequired}
                             onChange={(signature) => setOptions({...options, signature})}
                         />
@@ -373,7 +378,7 @@ export default function ScannerScreen() {
 
                 {queuedForMode ? (
                     <Banner tone="warning" icon="wifiOff" title={`${queuedForMode} szt. czeka w kolejce offline`}
-                            description="Wyślą się same po odzyskaniu połączenia."
+                            description={outboxPaused ? "Automatyczne ponawianie jest wstrzymane. Sprawdź kolejkę w historii." : "Wyślą się same po odzyskaniu połączenia."}
                             action={{label: "Pokaż", onPress: () => router.push("/history")}}/>
                 ) : null}
 
@@ -424,6 +429,7 @@ const styles = StyleSheet.create({
     root: {flex: 1, backgroundColor: colors.background},
     content: {padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md, paddingBottom: spacing.xl},
     flex: {flex: 1},
+    modeChoices: {flexDirection: "row", flexWrap: "wrap", gap: spacing.sm},
     modesScroll: {marginHorizontal: -spacing.lg, flexGrow: 0},
     modes: {gap: spacing.sm, paddingHorizontal: spacing.lg},
     hint: {color: colors.textMuted, fontSize: 13},

@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "net.managerv2.terminal",
@@ -33,7 +33,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Aplikacja używa aparatu do skanowania kodów paczek.",
+          "cameraPermission": "Aplikacja używa aparatu do skanowania kodów paczek i zdjęć problemów z przesyłkami.",
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
@@ -42,7 +42,7 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Aplikacja używa lokalizacji, aby dyspozytor widział pozycję pojazdu podczas trasy."
+          "locationWhenInUsePermission": "Aplikacja używa lokalizacji do wskazywania najbliższych punktów odbioru i pozycji pojazdu podczas uruchomionej trasy."
         }
       ],
       [

@@ -11,24 +11,29 @@ export default function RootLayout() {
         <SafeAreaProvider>
             <TerminalProvider>
                 <TrackingProvider>
-                    <StatusBar style="light"/>
+                    <StatusBar style="dark"/>
                     <Stack
                         screenOptions={{
-                            headerStyle: {backgroundColor: colors.background},
+                            headerStyle: {backgroundColor: colors.surface},
                             headerShadowVisible: false,
                             headerTintColor: colors.text,
-                            headerTitleStyle: {fontWeight: "800", fontSize: 18},
+                            headerTitleStyle: {fontWeight: "700", fontSize: 18},
                             headerBackButtonDisplayMode: "minimal",
                             contentStyle: {backgroundColor: colors.background},
                         }}
                     >
                         <Stack.Screen name="index" options={{headerShown: false}}/>
-                        <Stack.Screen name="activate" options={{title: "Aktywacja", headerBackVisible: false}}/>
-                        <Stack.Screen name="login" options={{title: "", headerBackVisible: false}}/>
-                        <Stack.Screen name="home" options={{headerShown: false}}/>
-                        <Stack.Screen name="scan-menu" options={{title: "Skanowanie"}}/>
+                        <Stack.Screen name="activate" options={{headerShown: false}}/>
+                        <Stack.Screen name="login" options={{headerShown: false}}/>
+                        <Stack.Screen name="(tabs)" options={{headerShown: false}}/>
                         <Stack.Screen name="shipment-lookup" options={{title: "Sprawdź przesyłkę"}}/>
+                        <Stack.Screen name="batch-lookup" options={{title: "Kontrola statusów paczek"}}/>
+                        <Stack.Screen name="shipment-incidents" options={{title: "Problemy z przesyłką"}}/>
+                        <Stack.Screen name="incident" options={{title: "Przypisane zgłoszenie"}}/>
+                        <Stack.Screen name="pallet-check" options={{title: "Kontrola palety"}}/>
+                        <Stack.Screen name="pallet-lookup" options={{title: "Sprawdź paletę"}}/>
                         <Stack.Screen name="device" options={{title: "Urządzenie"}}/>
+                        <Stack.Screen name="diagnostics" options={{title: "Diagnostyka terminala"}}/>
                         <Stack.Screen name="scanner" options={{title: "Terminal"}}/>
                         <Stack.Screen name="history" options={{title: "Historia"}}/>
                         <Stack.Screen name="settings" options={{title: "Moje ustawienia"}}/>
@@ -38,7 +43,14 @@ export default function RootLayout() {
                         <Stack.Screen name="pickup-point" options={{title: "Punkt odbioru"}}/>
                         <Stack.Screen name="vehicle" options={{title: "Moje auto"}}/>
                         <Stack.Screen name="deliveries" options={{title: "Moje dostawy"}}/>
+                        <Stack.Screen name="day-summary" options={{title: "Podsumowanie dnia"}}/>
+                        <Stack.Screen name="load-check" options={{title: "Kontrola załadunku"}}/>
                         <Stack.Screen name="delivery" options={{title: "Dostawa"}}/>
+                        <Stack.Screen name="delivery-history" options={{title: "Historia i powiązania"}}/>
+                        <Stack.Screen name="announcements" options={{title: "Komunikaty i stan systemu"}}/>
+                        <Stack.Screen name="address-notes" options={{title: "Wskazówki do adresów"}}/>
+                        <Stack.Screen name="address-note" options={{title: "Wskazówki do adresu"}}/>
+                        <Stack.Screen name="delivery-drafts" options={{title: "Robocze notatki"}}/>
                         <Stack.Screen name="processes" options={{title: "Moje procesy"}}/>
                         <Stack.Screen name="process" options={{title: "Operacja"}}/>
                     </Stack>

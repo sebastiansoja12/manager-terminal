@@ -85,6 +85,7 @@ test("parses pallet response", () => {
         + `<PalletScanResponseDetail><TrackingNumber>FTM-10</TrackingNumber><Success>false</Success><ErrorMessage>Lost</ErrorMessage></PalletScanResponseDetail></PalletScanResponseDetails></PalletScanResponse>`));
     assert.equal(result.success, true);
     assert.equal(result.summary, "Paleta PAL1 — LOADED · już załadowana");
+    assert.equal(result.palletCode, "PAL1");
     assert.equal(result.details.length, 2);
     assert.equal(result.details[0].code, "FTM-9");
     assert.equal(result.details[1].message, "Lost");
@@ -98,6 +99,7 @@ test("parses pallet unload response", () => {
     assert.equal(result.processId, "P-5");
     assert.equal(result.success, true);
     assert.equal(result.summary, "Paleta PAL1 — DELIVERED");
+    assert.equal(result.palletCode, "PAL1");
     assert.deepEqual(result.details, [{code: "FTM-9", success: true, message: "ACCEPTED"}]);
 });
 
@@ -127,7 +129,7 @@ test("parses return response with the new return shipment", () => {
         + `<DeliveryReturnResponseDetail><TrackingNumber>FTM-1</TrackingNumber><NewTrackingNumber>FTM-RET-1</NewTrackingNumber><UpdateStatus>OK</UpdateStatus></DeliveryReturnResponseDetail>`
         + `</DeliveryReturnResponseDetails></DeliveryReturnResponse></TerminalResponse>`));
     assert.equal(result.success, true);
-    assert.deepEqual(result.details, [{code: "FTM-1", success: true, message: "Przesyłka zwrotna FTM-RET-1"}]);
+    assert.deepEqual(result.details, [{code: "FTM-1", success: true, message: "Przesyłka zwrotna FTM-RET-1", newTrackingNumber: "FTM-RET-1"}]);
 });
 
 test("SOAP fault is raised as TerminalFaultError", () => {
@@ -147,4 +149,36 @@ test("delivery processes send tracking numbers", () => {
     assert.doesNotMatch(missed, /ShipmentID/);
     const returned = buildEnvelope("RETURN", device, [{code: "PL0002", scannedAt: ""}], options);
     assert.match(returned, /<DeliveryReturnDetail><TrackingNumber>PL0002<\/TrackingNumber>/);
+});
+
+test("keeps replacement tracking numbers distinct from echoed originals", () => {
+    const response = (replacement: string) => wrap(`<TerminalResponse><DeliveryRejectResponse><DeliveryRejectResponseDetails>`
+        + `<DeliveryRejectResponseDetail><TrackingNumber>OLD-1</TrackingNumber><NewTrackingNumber>${replacement}</NewTrackingNumber><DeliveryStatus>RETURN</DeliveryStatus></DeliveryRejectResponseDetail>`
+        + `</DeliveryRejectResponseDetails></DeliveryRejectResponse></TerminalResponse>`);
+    assert.equal(parseEnvelope("REJECT", response("NEW-1")).details[0].newTrackingNumber, "NEW-1");
+    const echoed = parseEnvelope("REJECT", response("OLD-1")).details[0];
+    assert.equal(echoed.newTrackingNumber, undefined);
+    assert.equal(echoed.message, "RETURN");
+});
+
+test("out for delivery envelope contains device and tracking numbers", () => {
+    const xml = buildEnvelope("OUT_FOR_DELIVERY", device, items, options);
+    assert.match(xml, /<OutForDeliveryRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
+    assert.match(xml, /<OutForDeliveryDetails><OutForDeliveryDetail><TrackingNumber>FTM-1<\/TrackingNumber><\/OutForDeliveryDetail><OutForDeliveryDetail><TrackingNumber>FTM-2/);
+});
+
+test("parses out for delivery response with rejected parcel", () => {
+    const result = parseEnvelope("OUT_FOR_DELIVERY", wrap(
+        `<ns2:OutForDeliveryResponse xmlns:ns2="http://warehouse.com/logistics/terminal"><ns2:ProcessId>P-2</ns2:ProcessId><ns2:Success>false</ns2:Success>`
+        + `<ns2:OutForDeliveryResponseDetails>`
+        + `<ns2:OutForDeliveryResponseDetail><ns2:TrackingNumber>FTM-1</ns2:TrackingNumber><ns2:Success>true</ns2:Success></ns2:OutForDeliveryResponseDetail>`
+        + `<ns2:OutForDeliveryResponseDetail><ns2:TrackingNumber>FTM-2</ns2:TrackingNumber><ns2:Success>false</ns2:Success>`
+        + `<ns2:ErrorMessage>Shipment 7 is not assigned to the courier</ns2:ErrorMessage></ns2:OutForDeliveryResponseDetail>`
+        + `</ns2:OutForDeliveryResponseDetails></ns2:OutForDeliveryResponse>`));
+    assert.equal(result.processId, "P-2");
+    assert.equal(result.success, false);
+    assert.deepEqual(result.details, [
+        {code: "FTM-1", success: true, message: null},
+        {code: "FTM-2", success: false, message: "Shipment 7 is not assigned to the courier"},
+    ]);
 });

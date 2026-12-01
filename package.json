@@ -37,7 +37,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/terminal/soap.test.ts src/terminal/supplierConfiguration.test.ts src/terminal/shipmentLookup.test.ts src/terminal/activation.test.ts src/terminal/outbox.test.ts src/terminal/chat.test.ts src/terminal/pickupPoints.test.ts src/terminal/vehicle.test.ts src/terminal/tracking.test.ts src/terminal/deliveries.test.ts src/terminal/processes.test.ts src/api/json.test.ts",
+    "test": "node --test src/terminal/soap.test.ts src/terminal/supplierConfiguration.test.ts src/terminal/shipmentLookup.test.ts src/terminal/activation.test.ts src/terminal/outbox.test.ts src/terminal/chat.test.ts src/terminal/pickupPoints.test.ts src/terminal/vehicle.test.ts src/terminal/tracking.test.ts src/terminal/deliveries.test.ts src/terminal/processes.test.ts src/terminal/incidents.test.ts src/terminal/route.test.ts src/terminal/shortcuts.test.ts src/terminal/signature.test.ts src/terminal/batchLookup.test.ts src/terminal/diagnostics.test.ts src/terminal/deliveryDraft.test.ts src/terminal/addressNotes.test.ts src/terminal/announcements.test.ts src/terminal/deliveryHistory.test.ts src/terminal/day.test.ts src/terminal/pallet.test.ts src/api/json.test.ts src/api/client.test.ts src/state/storage.test.ts",
     "lint": "expo lint"
   },
   "private": true

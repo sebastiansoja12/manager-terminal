@@ -1,5 +1,15 @@
 export type ShipmentStatus =
-    | "PLANNED" | "CREATED" | "PREPARED" | "ACCEPTED" | "REROUTE" | "SENT" | "DELIVERY" | "RETURN" | "REDIRECT" | "CANCELED";
+    | "PLANNED" | "CREATED" | "PREPARED" | "ACCEPTED" | "REROUTE" | "SENT" | "OUT_FOR_DELIVERY" | "HANDOVER" | "DELIVERY" | "RETURN" | "REDIRECT" | "CANCELED";
+
+export const RECENT_SHIPMENT_LIMIT = 20;
+export const readRecentShipmentCodes = (value: unknown): string[] => {
+    if (!Array.isArray(value) || !value.every((code) => typeof code === "string")) {
+        throw new Error("Nie odczytano listy ostatnio sprawdzanych numerów.");
+    }
+    return [...new Set(value.map(normalizeTrackingNumber).filter(Boolean))].slice(0, RECENT_SHIPMENT_LIMIT);
+};
+export const rememberShipmentCode = (current: string[], code: unknown): string[] =>
+    readRecentShipmentCodes([normalizeTrackingNumber(code), ...current]);
 
 export type ShipmentParty = {
     firstName: string | null;
@@ -57,6 +67,8 @@ export const SHIPMENT_STATUS_LABELS: Record<ShipmentStatus, string> = {
     ACCEPTED: "Przyjęta",
     REROUTE: "Zmiana trasy",
     SENT: "Wysłana",
+    OUT_FOR_DELIVERY: "Wydana do doręczenia",
+    HANDOVER: "Przekazana odbiorcy",
     DELIVERY: "Dostarczona",
     RETURN: "Zwrot",
     REDIRECT: "Przekierowana",
@@ -88,7 +100,7 @@ export const priorityLabel = (value?: string | null) => (value ? PRIORITY_LABELS
 export const serviceLevelLabel = (value?: string | null) => (value ? SERVICE_LABELS[value] || value : null);
 export const packagingLabel = (value?: string | null) => (value ? PACKAGING_LABELS[value] || value : null);
 
-export const normalizeTrackingNumber = (value: string) => value.trim().replace(/\s+/g, "").toUpperCase();
+export const normalizeTrackingNumber = (value: unknown) => typeof value === "string" ? value.trim().replace(/\s+/g, "").toUpperCase() : "";
 
 export const partyName = (party: ShipmentParty) => (
     `${party.firstName || ""} ${party.lastName || ""}`.trim() || "—"
@@ -159,7 +171,7 @@ export const eventLocation = (event: RouteEvent) => (
 );
 
 const STATUS_STEPS: Partial<Record<ShipmentStatus, number>> = {
-    PLANNED: 0, CREATED: 0, PREPARED: 0, ACCEPTED: 1, REROUTE: 1, REDIRECT: 1, SENT: 2, DELIVERY: 3,
+    PLANNED: 0, CREATED: 0, PREPARED: 0, ACCEPTED: 1, REROUTE: 1, REDIRECT: 1, SENT: 2, OUT_FOR_DELIVERY: 2, HANDOVER: 2, DELIVERY: 3,
 };
 
 // Progress through Nadana → Sortownia → U kuriera → Doręczona; null for returns and cancellations.

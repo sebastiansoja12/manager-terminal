@@ -73,6 +73,14 @@ export const buildEnvelope = (mode: ScanMode,
                 + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}</HandoverDetail>`).join("")
                 + `</HandoverDetails>`
                 + `</HandoverRequest>`);
+        case "OUT_FOR_DELIVERY":
+            return envelope(
+                `<OutForDeliveryRequest xmlns="${TERMINAL_NAMESPACE}">`
+                + deviceXml("DeviceInformation", device)
+                + `<OutForDeliveryDetails>`
+                + items.map((item) => `<OutForDeliveryDetail>${element("TrackingNumber", item.code)}</OutForDeliveryDetail>`).join("")
+                + `</OutForDeliveryDetails>`
+                + `</OutForDeliveryRequest>`);
         case "PALLET":
             return envelope(
                 `<PalletScanRequest xmlns="${TERMINAL_NAMESPACE}">`
@@ -166,6 +174,12 @@ export const findFaultMessage = (xml: string): string | null => {
     }
 };
 
+export const PARCEL_RESPONSE_PREFIXES: Partial<Record<ScanMode, string>> = {
+    COLLECT: "Collect",
+    HANDOVER: "Handover",
+    OUT_FOR_DELIVERY: "OutForDelivery",
+};
+
 const allSucceeded = (details: ResultDetail[]) => details.length > 0 && details.every((detail) => detail.success);
 
 export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
@@ -175,8 +189,8 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
     }
     const body = parseBody(xml);
 
-    if (mode === "COLLECT" || mode === "HANDOVER") {
-        const prefix = mode === "COLLECT" ? "Collect" : "Handover";
+    const prefix = PARCEL_RESPONSE_PREFIXES[mode];
+    if (prefix) {
         const response = node(body[`${prefix}Response`]);
         if (!Object.keys(response).length) {
             throw new TerminalFaultError(`Brak ${prefix}Response w odpowiedzi`);
@@ -218,6 +232,7 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
             success: text(response, "Success") === "true",
             details,
             summary: `Paleta ${text(response, "PalletTrackingNumber") || ""}${status ? ` — ${status}` : ""}`,
+            palletCode: text(response, "PalletTrackingNumber"),
         };
     }
 
@@ -229,23 +244,28 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
 
     if (mode === "REJECT") {
         const details = list(node(response.DeliveryRejectResponse), "DeliveryRejectResponseDetails", "DeliveryRejectResponseDetail")
-            .map((detail) => ({
-                code: text(detail, "TrackingNumber") || "",
-                success: true,
-                message: text(detail, "NewTrackingNumber") ? `Nowa przesyłka ${text(detail, "NewTrackingNumber")}` : text(detail, "DeliveryStatus"),
-            }));
+            .map((detail) => {
+                const code = text(detail, "TrackingNumber") || "";
+                const returnedNumber = text(detail, "NewTrackingNumber");
+                const replacement = returnedNumber && returnedNumber !== code ? returnedNumber : null;
+                return {code, success: true,
+                    message: replacement ? `Nowa przesyłka ${replacement}` : text(detail, "DeliveryStatus"),
+                    ...(replacement ? {newTrackingNumber: replacement} : {})};
+            });
         return {mode, processId, success: true, details, summary: null};
     }
 
     if (mode === "RETURN") {
         const details = list(node(response.DeliveryReturnResponse), "DeliveryReturnResponseDetails", "DeliveryReturnResponseDetail")
-            .map((detail) => ({
-                code: text(detail, "TrackingNumber") || "",
-                success: !text(detail, "ErrorMessage"),
-                message: text(detail, "ErrorMessage")
-                    || (text(detail, "NewTrackingNumber") ? `Przesyłka zwrotna ${text(detail, "NewTrackingNumber")}` : null)
-                    || text(detail, "UpdateStatus") || text(detail, "DeliveryStatus"),
-            }));
+            .map((detail) => {
+                const code = text(detail, "TrackingNumber") || "";
+                const returnedNumber = text(detail, "NewTrackingNumber");
+                const replacement = returnedNumber && returnedNumber !== code ? returnedNumber : null;
+                return {code, success: !text(detail, "ErrorMessage"),
+                    message: text(detail, "ErrorMessage") || (replacement ? `Przesyłka zwrotna ${replacement}` : null)
+                        || text(detail, "UpdateStatus") || text(detail, "DeliveryStatus"),
+                    ...(replacement ? {newTrackingNumber: replacement} : {})};
+            });
         return {mode, processId, success: details.length === 0 || allSucceeded(details), details, summary: null};
     }
 

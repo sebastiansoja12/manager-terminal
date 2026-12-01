@@ -1,4 +1,4 @@
-export type ScanMode = "COLLECT" | "PALLET" | "PALLET_UNLOAD" | "RETURN" | "REJECT" | "MISS" | "HANDOVER";
+export type ScanMode = "COLLECT" | "PALLET" | "PALLET_UNLOAD" | "RETURN" | "REJECT" | "MISS" | "HANDOVER" | "OUT_FOR_DELIVERY";
 
 export type DeviceInformation = {
     version: string;
@@ -27,6 +27,7 @@ export type ResultDetail = {
     code: string;
     success: boolean;
     message: string | null;
+    newTrackingNumber?: string | null;
 };
 
 export type TerminalResult = {
@@ -35,6 +36,7 @@ export type TerminalResult = {
     success: boolean;
     details: ResultDetail[];
     summary: string | null;
+    palletCode?: string | null;
 };
 
 export type HistoryEntry = TerminalResult & {

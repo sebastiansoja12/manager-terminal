@@ -237,7 +237,7 @@ export default function SettingsScreen() {
                         disabled={locked || forced || saving}
                         onValueChange={(enabled) => change(toggleSetting(configuration, draft, setting, enabled), setting)}
                         trackColor={{false: colors.border, true: colors.primary}}
-                        thumbColor={colors.text}
+                        thumbColor={colors.surface}
                     />
                 </View>
                 {text.description ? <Text style={styles.description}>{text.description}</Text> : null}
@@ -475,6 +475,7 @@ const styles = StyleSheet.create({
     tabsBar: {flexGrow: 0, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface},
     tabs: {gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm},
     tab: {
+        minHeight: 44, justifyContent: "center",
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
         borderRadius: 999,
@@ -504,6 +505,7 @@ const styles = StyleSheet.create({
     parameterLabel: {color: colors.textMuted, fontSize: 13, fontWeight: "600", textTransform: "uppercase", letterSpacing: 0.5},
     choices: {flexDirection: "row", flexWrap: "wrap", gap: spacing.sm},
     choice: {
+        minHeight: 44, justifyContent: "center",
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
         borderRadius: radius.sm,

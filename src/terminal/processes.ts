@@ -42,6 +42,7 @@ export type ProcessSummary = {
     outcomeLabel: string;
     parcels: ProcessParcel[];
     problem: string | null;
+    palletCode?: string | null;
 };
 
 export const OUTCOME_LABELS: Record<ProcessOutcome, string> = {
@@ -105,6 +106,10 @@ const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Tracking number is duplicated in request$/i, () => "Numer zeskanowano więcej niż raz"],
     [/^Shipment cannot be collected from status (\w+)$/i, (match) => `Nie można odebrać przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
     [/^Shipment cannot be handed over$/i, () => "Nie można wydać tej przesyłki"],
+    [/^Shipment cannot be sent out for delivery from status (\w+)$/i, (match) => `Nie można wydać do doręczenia przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
+    [/^Shipment \S+ is not assigned to the courier$/i, () => "Przesyłka nie jest przypisana do Ciebie"],
+    [/^Shipment \S+ is not in its destination department$/i, () => "Przesyłka nie jest w oddziale doręczającym"],
+    [/^Current user is not registered as a courier$/i, () => "Zalogowany użytkownik nie jest kurierem"],
     [/^Delivered shipment cannot be changed$/i, () => "Doręczonej przesyłki nie można zmienić"],
     [/^Cannot return shipment in current status$/i, () => "Przesyłki w obecnym statusie nie można zwrócić"],
     [/^Wrong return token$/i, () => "Nieprawidłowy token zwrotu"],
@@ -137,6 +142,8 @@ const SHIPMENT_STATUS_LABELS: Record<string, string> = {
     ACCEPTED: "Przyjęta",
     REROUTE: "Zmiana trasy",
     SENT: "Wysłana",
+    OUT_FOR_DELIVERY: "Wydana do doręczenia",
+    HANDOVER: "Przekazana odbiorcy",
     DELIVERY: "Dostarczona",
     RETURN: "Zwrot",
     REDIRECT: "Przekierowana",
@@ -172,6 +179,11 @@ export const parseProcessRequest = (xml: string | null): ParsedRequest => {
         return {mode: "HANDOVER", trackingNumbers: codes(list(node(document.HandoverRequest), "HandoverDetails", "HandoverDetail")),
             palletCode: null, detail: recipient ? `Odebrał(a): ${recipient}` : null};
     }
+    if (document.OutForDeliveryRequest) {
+        return {mode: "OUT_FOR_DELIVERY",
+            trackingNumbers: codes(list(node(document.OutForDeliveryRequest), "OutForDeliveryDetails", "OutForDeliveryDetail")),
+            palletCode: null, detail: null};
+    }
     if (document.PalletScanRequest) {
         return {mode: "PALLET", trackingNumbers: [], palletCode: text(node(document.PalletScanRequest), "PalletTrackingNumber"),
             detail: null};
@@ -204,18 +216,24 @@ const newNumber = (detail: XmlNode) => {
 
 const flag = (value: string | null) => (value === null ? null : value === "true");
 
+const PARCEL_RESPONSES: Partial<Record<ScanMode, {name: string; success: string}>> = {
+    COLLECT: {name: "Collect", success: "Odebrana od klienta"},
+    HANDOVER: {name: "Handover", success: "Doręczona odbiorcy"},
+    OUT_FOR_DELIVERY: {name: "OutForDelivery", success: "Wydana do doręczenia"},
+};
+
 export const parseProcessResponse = (mode: ScanMode | null, xml: string | null): ParsedResponse => {
     const document = parseXml(xml);
-    if (mode === "COLLECT" || mode === "HANDOVER") {
-        const prefix = mode === "COLLECT" ? "Collect" : "Handover";
-        const response = node(document[`${prefix}Response`]);
-        const parcels = list(response, `${prefix}ResponseDetails`, `${prefix}ResponseDetail`).map((detail) => {
+    const prefix = mode ? PARCEL_RESPONSES[mode] : undefined;
+    if (mode && prefix) {
+        const response = node(document[`${prefix.name}Response`]);
+        const parcels = list(response, `${prefix.name}ResponseDetails`, `${prefix.name}ResponseDetail`).map((detail) => {
             const success = text(detail, "Success") === "true";
             return {
                 trackingNumber: text(detail, "TrackingNumber") || "",
                 success,
                 message: success
-                    ? (mode === "COLLECT" ? "Odebrana od klienta" : "Doręczona odbiorcy")
+                    ? prefix.success
                     : humanMessage(text(detail, "ErrorMessage")) || "Nie udało się",
                 newTrackingNumber: null,
             };
@@ -275,6 +293,7 @@ export const parseProcessResponse = (mode: ScanMode | null, xml: string | null):
 const TITLES: Record<ScanMode, string> = {
     COLLECT: "Odbiór od klienta",
     HANDOVER: "Doręczenie",
+    OUT_FOR_DELIVERY: "Wydanie do doręczenia",
     PALLET: "Skan palety",
     PALLET_UNLOAD: "Rozładunek palety",
     RETURN: "Zwrot",
@@ -352,8 +371,55 @@ export const summarizeProcess = (log: ProcessLog): ProcessSummary => {
         outcomeLabel: OUTCOME_LABELS[outcome],
         parcels,
         problem: humanMessage(log.faultDescription) || response.problem,
+        palletCode: request.palletCode,
     };
 };
+
+export type ProcessParcelFilter = "ALL" | "FAILED" | "SUCCESS" | "PENDING";
+const processSearchText = (text: string) => text.toLocaleLowerCase("pl-PL").normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/g, "l");
+export const filterProcessParcels = (parcels: ProcessParcel[], query: string, filter: ProcessParcelFilter) => {
+    const term = processSearchText(query.trim());
+    return parcels.filter((parcel) => (filter === "ALL" || filter === "FAILED" && parcel.success === false
+        || filter === "SUCCESS" && parcel.success === true || filter === "PENDING" && parcel.success === null)
+        && (!term || [parcel.trackingNumber, parcel.newTrackingNumber, parcel.message].some((value) => value && processSearchText(value).includes(term))));
+};
+
+export const filterProcesses = (processes: ProcessSummary[], query: string, mode: ScanMode | "ALL", outcome: ProcessOutcome | "ALL") => {
+    const terms = processSearchText(query.trim()).split(/\s+/).filter(Boolean);
+    return processes.filter((process) => {
+        if (mode !== "ALL" && process.mode !== mode || outcome !== "ALL" && process.outcome !== outcome) { return false; }
+        const text = processSearchText([process.id, process.title, process.palletCode, process.problem,
+            ...process.parcels.flatMap((parcel) => [parcel.trackingNumber, parcel.newTrackingNumber, parcel.message]),
+        ].filter(Boolean).join(" "));
+        return terms.every((term) => text.includes(term));
+    });
+};
+
+export const mergeProcessPages = (current: ProcessSummary[], next: ProcessSummary[], hasMore: boolean): ProcessSummary[] => {
+    const known = new Map(current.map((process) => [process.id, process]));
+    const previousCount = known.size;
+    for (const process of next) { known.set(process.id, process); }
+    if (hasMore && known.size === previousCount) {
+        throw new Error("Serwer nie zwrócił nowych procesów. Odśwież listę przed pobraniem starszych operacji.");
+    }
+    return [...known.values()];
+};
+
+export const processListReport = (visible: ProcessSummary[], context: {loadedCount: number; hasMore: boolean; loadedAt: string | null}, now = new Date()) => [
+    "Manager Terminal — przegląd moich procesów", `Utworzono: ${now.toLocaleString("pl-PL")}`, `Dane z: ${context.loadedAt || "nie ustalono"}`,
+    `Wybrane procesy: ${visible.length}/${context.loadedCount} odczytanych`,
+    context.hasMore ? "Istnieją starsze strony, których nie uwzględniono w raporcie." : "Raport obejmuje wyłącznie procesy odczytane w bieżącym widoku.",
+    ...visible.map((process) => `- ${process.id}: ${process.title} · ${process.outcomeLabel}${process.createdAt ? ` · ${process.createdAt}` : ""} · pozycje: ${process.parcels.length}`),
+].join("\n");
+
+export const processResultReport = (process: ProcessSummary, visible: ProcessParcel[], now = new Date()) => [
+    "Manager Terminal — wynik procesu", `Utworzono: ${now.toLocaleString("pl-PL")}`,
+    `Proces: ${process.id}`, `Operacja: ${process.title}`, `Wynik: ${process.outcomeLabel}`,
+    ...(process.createdAt ? [`Data procesu: ${process.createdAt}`] : []),
+    `Wybrane pozycje: ${visible.length}/${process.parcels.length}`,
+    ...visible.map((parcel) => `${parcel.trackingNumber || "Bez numeru"}: ${parcel.success === true ? "OK" : parcel.success === false ? "BŁĄD" : "Niepotwierdzony wynik"}${parcel.newTrackingNumber ? ` · nowy numer: ${parcel.newTrackingNumber}` : ""}${parcel.message ? ` · ${parcel.message.replace(/\s+/g, " ")}` : ""}`),
+    "Raport wybranych wyników. Nie zawiera surowych żądań SOAP, podpisów ani tokenów zwrotu.",
+].join("\n");
 
 export const pageItems = (page: ProcessLogPage | ProcessLog[] | null | undefined): ProcessLog[] => {
     if (!page) {

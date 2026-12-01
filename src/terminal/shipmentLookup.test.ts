@@ -7,6 +7,9 @@ import {
     normalizeTrackingNumber,
     partyAddress,
     partyName,
+    readRecentShipmentCodes,
+    rememberShipmentCode,
+    RECENT_SHIPMENT_LIMIT,
     routeEvents,
     statusStep,
     statusTone,
@@ -24,8 +27,32 @@ const party: ShipmentParty = {
     countryCode: "PL",
 };
 
+test("recent shipment lists keep only twenty normalized unique codes in most recently opened order", () => {
+    const codes = Array.from({length: 25}, (_, index) => `PKG-${index}`);
+    const restored = readRecentShipmentCodes([" pkg-0 ", ...codes]);
+    assert.equal(restored.length, RECENT_SHIPMENT_LIMIT);
+    assert.deepEqual(restored, codes.slice(0, 20));
+    assert.deepEqual(rememberShipmentCode(restored, " pkg-10 "), ["PKG-10", ...restored.filter((code) => code !== "PKG-10")]);
+    const next = rememberShipmentCode(restored, "9223372036854775807");
+    assert.equal(next[0], "9223372036854775807");
+    assert.equal(next.length, 20);
+    assert.equal(restored[0], "PKG-0");
+    assert.deepEqual(rememberShipmentCode(restored, null), restored);
+    assert.deepEqual(readRecentShipmentCodes([" ", "pkg-1", "PKG-1"]), ["PKG-1"]);
+});
+
+test("unreadable recent shipment lists are reported rather than silently replaced by empty history", () => {
+    for (const value of [null, {}, ["PKG-1", 5], [{code: "PKG-1", recipient: "Private"}]]) {
+        assert.throws(() => readRecentShipmentCodes(value), /Nie odczytano/);
+    }
+    assert.deepEqual(readRecentShipmentCodes([]), []);
+});
+
 test("normalizes scanned tracking numbers", () => {
     assert.equal(normalizeTrackingNumber("  ab 12 cd "), "AB12CD");
+    for (const invalid of [undefined, null, 123, ["CODE", "OTHER"], {value: "CODE"}]) {
+        assert.equal(normalizeTrackingNumber(invalid), "");
+    }
 });
 
 test("formats parties and parcel data", () => {

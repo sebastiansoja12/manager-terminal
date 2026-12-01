@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {hasNextPage, humanMessage, pageItems, parcelCount, parseProcessRequest, summarizeProcess} from "./processes.ts";
-import type {ProcessLog} from "./processes.ts";
+import {filterProcessParcels, filterProcesses, hasNextPage, humanMessage, mergeProcessPages, pageItems, parcelCount, parseProcessRequest, processListReport, processResultReport, summarizeProcess} from "./processes.ts";
+import type {ProcessLog, ProcessParcel, ProcessSummary} from "./processes.ts";
 
 const NS = "http://warehouse.com/logistics/terminal";
 const DECLARATION = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n`;
@@ -135,6 +135,7 @@ test("lists shipments loaded by a pallet scan", () => {
         + `</PalletScanResponseDetails></PalletScanResponse>`,
     ));
     assert.equal(summary.title, "Skan palety PAL1");
+    assert.equal(summary.palletCode, "PAL1");
     assert.equal(summary.subtitle, "Paleta: LOADED, była już załadowana");
     assert.deepEqual(summary.parcels, [{trackingNumber: "FTM-8", success: true, message: "Status: Wysłana", newTrackingNumber: null}]);
 });
@@ -148,6 +149,7 @@ test("lists shipments accepted by a pallet unload", () => {
         + `</PalletScanResponseDetails></PalletUnloadResponse>`,
     ));
     assert.equal(summary.mode, "PALLET_UNLOAD");
+    assert.equal(summary.palletCode, "PAL1");
     assert.equal(summary.title, "Rozładunek palety PAL1");
     assert.equal(summary.subtitle, "Paleta: DELIVERED, była już rozładowana");
     assert.equal(summary.parcels[0].trackingNumber, "FTM-8");
@@ -182,4 +184,91 @@ test("reads both Spring page shapes", () => {
     assert.equal(hasNextPage({content: [item], page: {number: 0, totalPages: 1}}), false);
     assert.equal(hasNextPage({content: [item], page: {number: 0, totalPages: 3}}), true);
     assert.deepEqual(pageItems(null), []);
+});
+
+test("filters process parcel outcomes and searches original, replacement and translated message text", () => {
+    const rows: ProcessParcel[] = [
+        {trackingNumber: "PKG-1", success: true, newTrackingNumber: "NEW-1", message: "Odebrana"},
+        {trackingNumber: "PKG-2", success: false, newTrackingNumber: null, message: "Błędny adres"},
+        {trackingNumber: "PKG-3", success: null, newTrackingNumber: null, message: null},
+    ];
+    assert.deepEqual(filterProcessParcels(rows, "new-1", "ALL"), [rows[0]]);
+    assert.deepEqual(filterProcessParcels(rows, "bledny", "FAILED"), [rows[1]]);
+    assert.deepEqual(filterProcessParcels(rows, "", "PENDING"), [rows[2]]);
+    assert.deepEqual(filterProcessParcels(rows, "PKG-2", "SUCCESS"), []);
+    assert.equal(rows.length, 3);
+});
+
+test("process result reports include selected outcomes without serializing recipient or authentication data", () => {
+    const summary = summarizeProcess(log(
+        `<HandoverRequest xmlns="${NS}"><DeviceInformation><PairKey>SECRET_PAIR_KEY</PairKey></DeviceInformation>`
+        + `<HandoverDetails><RecipientName>PRIVATE_SIGNER</RecipientName><Signature>SECRET_SIGNATURE</Signature>`
+        + `<HandoverDetail><TrackingNumber>PKG-1</TrackingNumber></HandoverDetail></HandoverDetails></HandoverRequest>`, null,
+    ));
+    const report = processResultReport(summary, summary.parcels);
+    assert.match(report, /Proces: p-1/);
+    assert.match(report, /PKG-1/);
+    assert.doesNotMatch(report, /SECRET_|PRIVATE_SIGNER|PairKey|HandoverRequest/);
+    assert.match(processResultReport(summary, []), /Wybrane pozycje: 0\/1/);
+});
+
+test("filters loaded processes by outcome, mode, original or replacement code, pallet and translated issue", () => {
+    const parcel: ProcessParcel = {trackingNumber: "PKG-1", newTrackingNumber: "NEW-1", success: false, message: "Błędny adres"};
+    const first: ProcessSummary = {id: "p-10", mode: "RETURN", outcome: "PARTIAL", title: "Zwrot", subtitle: "PRIVATE_SIGNER", createdAt: null,
+        outcomeLabel: "Częściowo udane", problem: null, parcels: [parcel]};
+    const second: ProcessSummary = {...first, id: "p-20", mode: "PALLET", title: "Skan palety", palletCode: "PAL-2", outcome: "SUCCESS", outcomeLabel: "Udane", parcels: []};
+    const processes = [first, second];
+    for (const query of ["pkg-1", "new-1", "bledny adres", "p-10"]) { assert.deepEqual(filterProcesses(processes, query, "ALL", "ALL"), [first]); }
+    assert.deepEqual(filterProcesses(processes, "pal-2", "PALLET", "SUCCESS"), [second]);
+    assert.deepEqual(filterProcesses(processes, "PKG-1", "ALL", "SUCCESS"), []);
+    assert.deepEqual(filterProcesses(processes, "PRIVATE_SIGNER", "ALL", "ALL"), []);
+    assert.deepEqual(filterProcesses(processes, " ", "ALL", "ALL"), processes);
+});
+
+test("pagination preserves order, updates duplicate summaries and stops repeated or empty nonfinal pages", () => {
+    const first = summarizeProcess(log("<x/>", null));
+    const second = {...first, id: "p-2"};
+    const updated = {...first, problem: "Updated result"};
+    const merged = mergeProcessPages([first], [updated, second], true);
+    assert.deepEqual(merged, [updated, second]);
+    assert.equal(first.problem, null);
+    assert.throws(() => mergeProcessPages([first], [updated], true), /nie zwrócił nowych/);
+    assert.throws(() => mergeProcessPages([first], [], true), /nie zwrócił nowych/);
+    assert.deepEqual(mergeProcessPages([first], [updated], false), [updated]);
+    assert.deepEqual(mergeProcessPages([], [], false), []);
+});
+
+test("process list reports identify partial search scope without exposing raw requests or signer details", () => {
+    const summary = summarizeProcess(log(`<HandoverRequest><HandoverDetails><RecipientName>PRIVATE_SIGNER</RecipientName>`
+        + `<PairKey>SECRET_KEY</PairKey><HandoverDetail><TrackingNumber>PKG-1</TrackingNumber></HandoverDetail></HandoverDetails></HandoverRequest>`, null));
+    const report = processListReport([summary], {loadedCount: 20, hasMore: true, loadedAt: "2026-11-24T10:00:00Z"});
+    assert.match(report, /1\/20 odczytanych/);
+    assert.match(report, /starsze strony/);
+    assert.match(report, /p-1/);
+    assert.doesNotMatch(report, /PRIVATE_|SECRET_|PairKey|RecipientName/);
+});
+
+test("summarizes out for delivery with a parcel assigned to another courier", () => {
+    const summary = summarizeProcess(log(
+        `<OutForDeliveryRequest xmlns="${NS}">${device}<OutForDeliveryDetails>`
+        + `<OutForDeliveryDetail><TrackingNumber>FTM-1</TrackingNumber></OutForDeliveryDetail>`
+        + `<OutForDeliveryDetail><TrackingNumber>FTM-2</TrackingNumber></OutForDeliveryDetail>`
+        + `</OutForDeliveryDetails></OutForDeliveryRequest>`,
+        `<OutForDeliveryResponse xmlns="${NS}"><Success>false</Success><OutForDeliveryResponseDetails>`
+        + `<OutForDeliveryResponseDetail><TrackingNumber>FTM-1</TrackingNumber><Success>true</Success></OutForDeliveryResponseDetail>`
+        + `<OutForDeliveryResponseDetail><TrackingNumber>FTM-2</TrackingNumber><Success>false</Success>`
+        + `<ErrorMessage>Shipment 7 is not assigned to the courier</ErrorMessage></OutForDeliveryResponseDetail>`
+        + `</OutForDeliveryResponseDetails></OutForDeliveryResponse>`,
+    ));
+    assert.equal(summary.mode, "OUT_FOR_DELIVERY");
+    assert.equal(summary.title, "Wydanie do doręczenia · 2 paczki");
+    assert.equal(summary.outcome, "PARTIAL");
+    assert.equal(summary.parcels[0].message, "Wydana do doręczenia");
+    assert.equal(summary.parcels[1].message, "Przesyłka nie jest przypisana do Ciebie");
+});
+
+test("translates out for delivery status errors", () => {
+    assert.equal(humanMessage("Shipment cannot be sent out for delivery from status SENT"),
+        "Nie można wydać do doręczenia przesyłki w statusie „Wysłana”");
+    assert.equal(humanMessage("Shipment 7 is not in its destination department"), "Przesyłka nie jest w oddziale doręczającym");
 });

@@ -34,6 +34,18 @@ export const FLUSH_INTERVAL_MS = 30_000;
 export const MAX_BATCH_SIZE = 200;
 export const MAX_BUFFERED_SAMPLES = 2_000;
 
+export const isGoneTrackingSession = (error: unknown): boolean => {
+    if (!error || typeof error !== "object" || !("status" in error)) {
+        return false;
+    }
+    if (error.status === 404 || error.status === 409) {
+        return true;
+    }
+    return error.status === 403 && "details" in error && error.details !== null
+        && typeof error.details === "object" && "detail" in error.details
+        && error.details.detail === "Tracking session belongs to another driver";
+};
+
 const nonNegative = (value: number | null | undefined) =>
     value === null || value === undefined || value < 0 || Number.isNaN(value) ? null : value;
 
@@ -64,6 +76,34 @@ export const recordReading = (state: TrackingState, reading: LocationReading): T
 };
 
 export const nextBatch = (state: TrackingState): PositionSample[] => state.buffer.slice(0, MAX_BATCH_SIZE);
+
+export const completeTrackingSession = async (getState: () => TrackingState | null, flush: () => Promise<boolean>,
+                                               finish: (sessionId: string) => Promise<void>): Promise<boolean> => {
+    const sessionId = getState()?.sessionId;
+    if (!sessionId) {
+        return true;
+    }
+    let current = getState();
+    while (current?.sessionId === sessionId && current.buffer.length > 0) {
+        const size = current.buffer.length;
+        if (!await flush()) {
+            return false;
+        }
+        current = getState();
+        if (current?.sessionId === sessionId && current.buffer.length >= size) {
+            return false;
+        }
+    }
+    if (!current) {
+        return true;
+    }
+    if (current.sessionId !== sessionId) {
+        return false;
+    }
+    await finish(sessionId);
+    const latest = getState();
+    return !latest || latest.sessionId === sessionId;
+};
 
 // Readings recorded while the batch was in flight stay in the buffer.
 export const acknowledgeBatch = (state: TrackingState, batch: PositionSample[], now = new Date()): TrackingState => {

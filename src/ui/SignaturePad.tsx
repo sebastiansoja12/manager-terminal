@@ -1,33 +1,17 @@
-import React, {useRef, useState} from "react";
+import React, {useMemo, useRef, useState} from "react";
 import {GestureResponderEvent, LayoutChangeEvent, Modal, Platform, Pressable, StyleSheet, Text, View} from "react-native";
 import Svg, {Path} from "react-native-svg";
 import {Button, IconButton} from "./components";
 import {Icon} from "./Icon";
 import {colors, radius, spacing, typography} from "./theme";
+import {readSignaturePreview, signatureStrokePath, signatureSvg} from "../terminal/signature";
+import type {SignaturePoint as Point} from "../terminal/signature";
 
 const CANVAS_HEIGHT = 240;
 const PREVIEW_HEIGHT = 112;
 const STROKE_WIDTH = 3;
 
-type Point = {x: number; y: number};
 type Size = {width: number; height: number};
-
-const round = (value: number) => Math.round(value * 10) / 10;
-
-const strokePath = (stroke: Point[]) => stroke
-    .map((point, index) => `${index ? "L" : "M"}${round(point.x)} ${round(point.y)}`)
-    .join(" ");
-
-const drawablePath = (stroke: Point[]) => strokePath(stroke.length === 1 ? [stroke[0], stroke[0]] : stroke);
-
-export const signatureSvg = (strokes: Point[][], width: number, height: number) => (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.round(width)} ${Math.round(height)}">`
-    + strokes
-        .filter((stroke) => stroke.length)
-        .map((stroke) => `<path d="${drawablePath(stroke)}" fill="none" stroke="#000" stroke-width="${STROKE_WIDTH}" stroke-linecap="round" stroke-linejoin="round"/>`)
-        .join("")
-    + `</svg>`
-);
 
 function SignatureStrokes({strokes}: {strokes: Point[][]}) {
     return (
@@ -35,7 +19,7 @@ function SignatureStrokes({strokes}: {strokes: Point[][]}) {
             {strokes.map((stroke, index) => (
                 <Path
                     key={index}
-                    d={drawablePath(stroke)}
+                    d={signatureStrokePath(stroke)}
                     fill="none"
                     stroke={colors.text}
                     strokeWidth={STROKE_WIDTH}
@@ -141,22 +125,22 @@ function SignatureDialog({visible, required, onCancel, onConfirm}: SignatureDial
 }
 
 type Props = {
+    value: string;
     onChange: (svg: string) => void;
     required?: boolean;
 };
 
-export function SignaturePad({onChange, required}: Props) {
+export function SignaturePad({value, onChange, required}: Props) {
     const [dialogOpen, setDialogOpen] = useState(false);
-    const [signature, setSignature] = useState<{strokes: Point[][]; size: Size} | null>(null);
+    const hasSignature = Boolean(value);
+    const preview = useMemo(() => readSignaturePreview(value), [value]);
 
     const confirm = (strokes: Point[][], size: Size) => {
-        setSignature({strokes, size});
         setDialogOpen(false);
         onChange(signatureSvg(strokes, size.width, size.height));
     };
 
     const clear = () => {
-        setSignature(null);
         onChange("");
     };
 
@@ -164,26 +148,26 @@ export function SignaturePad({onChange, required}: Props) {
         <View style={styles.root}>
             <View style={styles.header}>
                 <Text style={styles.label}>Podpis odbiorcy{required ? " *" : ""}</Text>
-                {signature ? <Button label="Usuń" variant="ghost" onPress={clear}/> : null}
+                {hasSignature ? <Button label="Usuń" variant="ghost" onPress={clear}/> : null}
             </View>
 
             <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={signature ? "Zmień podpis odbiorcy" : "Złóż podpis odbiorcy"}
+                accessibilityLabel={hasSignature ? "Zmień podpis odbiorcy" : "Złóż podpis odbiorcy"}
                 onPress={() => setDialogOpen(true)}
-                style={({pressed}) => [styles.field, signature ? styles.fieldSigned : null, pressed && styles.fieldPressed]}
+                style={({pressed}) => [styles.field, hasSignature ? styles.fieldSigned : null, pressed && styles.fieldPressed]}
             >
-                {signature ? (
+                {hasSignature ? (
                     <>
-                        <Svg
+                        {preview ? <Svg
                             width="100%"
                             height="100%"
-                            viewBox={`0 0 ${Math.round(signature.size.width)} ${Math.round(signature.size.height)}`}
+                            viewBox={`0 0 ${preview.width} ${preview.height}`}
                             preserveAspectRatio="xMidYMid meet"
                             pointerEvents="none"
                         >
-                            <SignatureStrokes strokes={signature.strokes}/>
-                        </Svg>
+                            {preview.paths.map((path, index) => <Path key={index} d={path} fill="none" stroke={colors.text} strokeWidth={STROKE_WIDTH} strokeLinecap="round" strokeLinejoin="round"/>)}
+                        </Svg> : <Text style={styles.fieldSubtitle}>Podpis jest zapisany. Podgląd tego formatu jest niedostępny.</Text>}
                         <View style={styles.signedBadge} pointerEvents="none">
                             <Icon name="check" size={13} color={colors.successText} strokeWidth={2.6}/>
                             <Text style={styles.signedBadgeText}>Podpisano · dotknij, aby zmienić</Text>
@@ -233,7 +217,7 @@ const styles = StyleSheet.create({
         borderRadius: radius.sm,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "rgba(245, 158, 11, 0.12)",
+        backgroundColor: colors.surfaceHighlight,
         marginBottom: 4,
     },
     fieldTitle: {color: colors.text, fontSize: 15, fontWeight: "700"},
@@ -267,11 +251,7 @@ const styles = StyleSheet.create({
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: colors.surface,
-        shadowColor: "#000",
-        shadowOpacity: 0.45,
-        shadowRadius: 24,
-        shadowOffset: {width: 0, height: 12},
-        elevation: 12,
+        boxShadow: "0 12px 40px rgba(21, 38, 63, 0.20)",
     },
     dialogHeader: {flexDirection: "row", alignItems: "center", gap: spacing.md},
     dialogTitleIcon: {
@@ -280,7 +260,7 @@ const styles = StyleSheet.create({
         borderRadius: radius.sm,
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: "rgba(245, 158, 11, 0.12)",
+        backgroundColor: colors.surfaceHighlight,
     },
     dialogTitles: {flex: 1, gap: 2},
     dialogTitle: {color: colors.text, fontSize: 18, fontWeight: "800"},

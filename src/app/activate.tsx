@@ -1,6 +1,7 @@
 import {router} from "expo-router";
 import React, {useCallback, useState} from "react";
 import {KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View} from "react-native";
+import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {useTerminal} from "../state/TerminalContext";
 import {formatActivationCode, isActivationCodeComplete, parseActivationQr} from "../terminal/activation";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
@@ -9,6 +10,7 @@ import {Icon} from "../ui/Icon";
 import {colors, radius, spacing} from "../ui/theme";
 
 export default function ActivateScreen() {
+    const insets = useSafeAreaInsets();
     const {serverUrl: storedServerUrl, activate} = useTerminal();
     const [scanning, setScanning] = useState(true);
     const [serverUrl, setServerUrl] = useState(storedServerUrl);
@@ -48,12 +50,16 @@ export default function ActivateScreen() {
 
     return (
         <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[styles.content, {paddingTop: insets.top + spacing.xl, paddingBottom: insets.bottom + spacing.xxl}]} keyboardShouldPersistTaps="handled">
                 <View style={styles.hero}>
+                    <View style={styles.brand}>
                     <View style={styles.logo}>
-                        <Icon name="scan" size={30} color={colors.primaryText}/>
+                        <Icon name="scan" size={22} color={colors.accentText}/>
                     </View>
-                    <Text style={styles.title}>Manager Terminal</Text>
+                    <Text style={styles.eyebrow}>manager<Text style={styles.brandSuffix}> / terminal</Text></Text>
+                    </View>
+                    <Text style={styles.title}>Przygotuj
+swój terminal.</Text>
                     <Text style={styles.subtitle}>Aktywuj to urządzenie, aby mogło łączyć się z managerem.</Text>
                 </View>
                 <Card>
@@ -106,14 +112,17 @@ export default function ActivateScreen() {
 
 const styles = StyleSheet.create({
     root: {flex: 1, backgroundColor: colors.background},
-    content: {padding: spacing.lg, gap: spacing.lg, flexGrow: 1, justifyContent: "center"},
-    hero: {gap: spacing.xs, marginBottom: spacing.sm},
+    content: {padding: spacing.xl, paddingBottom: spacing.xxl, gap: spacing.lg, flexGrow: 1, justifyContent: "center", width: "100%", maxWidth: 520, alignSelf: "center"},
+    hero: {gap: spacing.xl, marginBottom: spacing.md},
+    brand: {flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.xl},
+    brandSuffix: {color: colors.textMuted, fontWeight: "400"},
     logo: {
-        width: 60, height: 60, borderRadius: radius.lg, backgroundColor: colors.primary,
-        alignItems: "center", justifyContent: "center", marginBottom: spacing.sm,
+        width: 42, height: 42, borderRadius: radius.md, backgroundColor: colors.accent,
+        alignItems: "center", justifyContent: "center",
     },
-    title: {color: colors.text, fontSize: 30, fontWeight: "800"},
-    subtitle: {color: colors.textMuted, fontSize: 16},
+    eyebrow: {color: colors.text, fontSize: 18, fontWeight: "700", letterSpacing: -0.5},
+    title: {color: colors.text, fontSize: 36, lineHeight: 41, letterSpacing: -1.2, fontWeight: "600"},
+    subtitle: {color: colors.textMuted, fontSize: 15, lineHeight: 23},
     heading: {color: colors.text, fontSize: 18, fontWeight: "700"},
     muted: {color: colors.textMuted, fontSize: 14, lineHeight: 20},
 });

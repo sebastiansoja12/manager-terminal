@@ -1,7 +1,8 @@
-import React, {useCallback, useEffect, useState} from "react";
-import {ActivityIndicator, Linking, RefreshControl, ScrollView, StyleSheet, Text, View} from "react-native";
+import {useFocusEffect} from "expo-router";
+import React, {useCallback, useEffect, useRef, useState} from "react";
+import {ActivityIndicator, AppState, Linking, RefreshControl, ScrollView, StyleSheet, Text, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {ApiError} from "../api/client";
+import {ApiError, ManagerClient} from "../api/client";
 import {useTerminal} from "../state/TerminalContext";
 import {useTracking} from "../state/TrackingContext";
 import {
@@ -14,9 +15,12 @@ import {
     formatMaxLoad,
     label,
     vehicleMakeModel,
+    vehicleReadinessAlerts,
+    vehicleReadinessReport,
 } from "../terminal/vehicle";
 import {Banner, Button, Card, IconButton, Pill, SectionLabel} from "../ui/components";
 import {Icon} from "../ui/Icon";
+import {ReportButton} from "../ui/ReportButton";
 import {colors, radius, spacing, typography} from "../ui/theme";
 
 type Loaded = {profile: SupplierProfile; assigned: AssignedVehicle | null};
@@ -37,46 +41,57 @@ const formatTime = (iso: string) =>
     new Date(iso).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
 
 export default function VehicleScreen() {
+    const {client, user, serverUrl} = useTerminal();
+    return client && user ? <VehicleWorkspace key={JSON.stringify([serverUrl, user.userId.value])} client={client}/>
+        : <Banner tone="warning" title="Zaloguj się, aby wyświetlić pojazd"/>;
+}
+
+function VehicleWorkspace({client}: {client: ManagerClient}) {
     const insets = useSafeAreaInsets();
-    const {client, supplierConfiguration} = useTerminal();
     const [data, setData] = useState<Loaded | null>(null);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [notSupplier, setNotSupplier] = useState(false);
+    const [loadedAt, setLoadedAt] = useState<string | null>(null);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const generation = useRef(0);
+    const focused = useRef(false);
     const {tracking, busy: trackingBusy, error: trackingError, start: startRoute, stop: stopRoute} = useTracking();
-    const knownSupplierCode = supplierConfiguration?.supplierCode || null;
 
-    const fetchVehicle = useCallback(() => {
-        if (!client) {
-            return Promise.resolve();
-        }
-        const supplierCode = knownSupplierCode
-            ? Promise.resolve(knownSupplierCode)
-            : client.myConfiguration().then((configuration) => configuration.supplierCode);
-        return supplierCode
-            .then((code) => Promise.all([client.supplierProfile(code), client.carriers()]))
-            .then(([profile, carriers]) => {
-                setData({profile, assigned: findAssignedVehicle(carriers, profile.vehicleId)});
-                setError(null);
-            })
-            .catch((exception: Error) => {
-                if (exception instanceof ApiError && exception.status === 404) {
-                    setNotSupplier(true);
-                } else {
-                    setError(exception.message);
-                }
-            })
-            .finally(() => setLoading(false));
-    }, [client, knownSupplierCode]);
+    const fetchVehicle = useCallback(async () => {
+        const current = ++generation.current;
+        const active = () => focused.current && generation.current === current;
+        setRefreshing(true);
+        setError(null);
+        try {
+            const {supplierCode} = await client.myConfiguration();
+            if (!active()) { return; }
+            const [profile, carriers] = await Promise.all([client.supplierProfile(supplierCode), client.carriers()]);
+            if (!active()) { return; }
+            setData({profile, assigned: findAssignedVehicle(carriers, profile.vehicleId)});
+            setLoadedAt(new Date().toISOString());
+        } catch (exception) {
+            if (!active()) { return; }
+            if (exception instanceof ApiError && [401, 403, 404].includes(exception.status)) { setData(null); setLoadedAt(null); }
+            setError(exception instanceof ApiError && exception.status === 404
+                ? "Nie odczytano przypisania konta do kuriera lub danych pojazdu."
+                : (exception as Error).message);
+        } finally { if (active()) { setLoading(false); setRefreshing(false); } }
+    }, [client]);
+
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
+        void fetchVehicle();
+        return () => { focused.current = false; generation.current++; };
+    }, [fetchVehicle]));
 
     useEffect(() => {
-        fetchVehicle();
+        const subscription = AppState.addEventListener("change", (state) => { if (state === "active" && focused.current) { void fetchVehicle(); } });
+        return () => subscription.remove();
     }, [fetchVehicle]);
 
     const refresh = () => {
-        setRefreshing(true);
-        fetchVehicle().finally(() => setRefreshing(false));
+        void fetchVehicle();
     };
 
     if (loading) {
@@ -92,6 +107,7 @@ export default function VehicleScreen() {
     const area = profile?.deliveryArea;
     const licenseState = expiryState(license?.drivingLicenseExpiryDate);
     const adrState = adr ? (adr.valid ? expiryState(adr.expiryDate) : {tone: "danger" as const, label: "Nieważny"}) : null;
+    const alerts = profile ? vehicleReadinessAlerts(profile, assigned || null) : [];
 
     return (
         <ScrollView
@@ -99,12 +115,19 @@ export default function VehicleScreen() {
             contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}
         >
-            {notSupplier ? (
-                <Banner tone="info" title="To konto nie jest kurierem"
-                        description="Dane pojazdu są dostępne tylko dla kurierów zarejestrowanych w managerze."/>
-            ) : null}
+            <Button label="Odśwież dane pojazdu" icon="refresh" variant="secondary" loading={refreshing} onPress={refresh}/>
             {error ? <Banner tone="danger" title="Nie udało się pobrać danych pojazdu" description={error}
                              action={{label: "Ponów", onPress: refresh}}/> : null}
+            {loadedAt ? <Text style={styles.footnote}>Dane z {new Date(loadedAt).toLocaleString("pl-PL")}{error ? " — wymagają odświeżenia" : ""}</Text> : null}
+            {profile ? <Card>
+                <SectionLabel>{`Dane wymagające sprawdzenia (${alerts.length})`}</SectionLabel>
+                {alerts.length ? alerts.map((alert) => <Banner key={alert.id} tone={alert.tone} title={alert.title} description={alert.description}/>)
+                    : <Text style={styles.trackingHint}>Brak uwag do przypisania pojazdu i zapisanych terminów uprawnień.</Text>}
+                <Text style={styles.trackingHint}>To dane z managera. Brak uwag nie potwierdza stanu technicznego auta ani uprawnień do konkretnego przewozu.</Text>
+                <ReportButton title="Pojazd i uprawnienia" filename="manager-pojazd.txt" disabled={refreshing || Boolean(error) || !loadedAt}
+                    message={vehicleReadinessReport(profile, assigned || null, loadedAt || "nie ustalono")}/>
+            </Card> : null}
+            {actionError ? <Banner tone="warning" title="Nie udało się otworzyć telefonu" description={actionError}/> : null}
 
             {profile ? (
                 vehicle && carrier ? (
@@ -134,7 +157,7 @@ export default function VehicleScreen() {
                 )
             ) : null}
 
-            {profile ? (
+            {profile || tracking ? (
                 <Card>
                     <View style={styles.cardHeader}>
                         <View style={styles.cardHeaderText}>
@@ -158,7 +181,8 @@ export default function VehicleScreen() {
                         icon={tracking ? "close" : "navigate"}
                         variant={tracking ? "danger" : "primary"}
                         loading={trackingBusy}
-                        onPress={() => (tracking ? stopRoute() : startRoute(profile.vehicleId?.value ?? null))}
+                        disabled={!tracking && (refreshing || Boolean(error) || !profile)}
+                        onPress={() => (tracking ? stopRoute() : startRoute(profile?.vehicleId?.value ?? null))}
                     />
                 </Card>
             ) : null}
@@ -172,7 +196,10 @@ export default function VehicleScreen() {
                         </View>
                         {carrier.phone ? (
                             <IconButton icon="phone" label={`Zadzwoń do przewoźnika: ${carrier.phone}`} tone="success" size={42}
-                                        onPress={() => Linking.openURL(`tel:${carrier.phone}`)}/>
+                                        onPress={() => {
+                                            setActionError(null);
+                                            void Linking.openURL(`tel:${carrier.phone}`).catch(() => setActionError("Wybierz numer przewoźnika ręcznie z jego karty."));
+                                        }}/>
                         ) : null}
                     </View>
                     <Row label="Rodzaj transportu" value={label(TRANSPORT_TYPE_LABELS, carrier.defaultTransportType)}/>

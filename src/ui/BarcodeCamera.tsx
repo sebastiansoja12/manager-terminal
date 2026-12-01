@@ -65,11 +65,12 @@ export function BarcodeCamera({onScan, height = 240}: Props) {
                 accessibilityRole="switch"
                 accessibilityLabel="Latarka"
                 accessibilityState={{checked: torch}}
+                aria-checked={torch}
                 hitSlop={6}
                 style={[styles.torch, torch && styles.torchOn]}
                 onPress={() => setTorch((value) => !value)}
             >
-                <Icon name="flashlight" size={20} color={torch ? colors.primaryText : colors.text}/>
+                <Icon name="flashlight" size={20} color={colors.primaryText}/>
             </Pressable>
         </View>
     );
@@ -100,7 +101,7 @@ const styles = StyleSheet.create({
     topRight: {right: 0, top: 0, borderRightWidth: 4, borderTopWidth: 4, borderTopRightRadius: radius.md},
     bottomLeft: {left: 0, bottom: 0, borderLeftWidth: 4, borderBottomWidth: 4, borderBottomLeftRadius: radius.md},
     bottomRight: {right: 0, bottom: 0, borderRightWidth: 4, borderBottomWidth: 4, borderBottomRightRadius: radius.md},
-    laser: {position: "absolute", left: 12, right: 12, top: "50%", height: 2, backgroundColor: "#F87171", opacity: 0.9},
+    laser: {position: "absolute", left: 12, right: 12, top: "50%", height: 2, backgroundColor: colors.primary, opacity: 0.9},
     torch: {
         position: "absolute",
         right: spacing.md,

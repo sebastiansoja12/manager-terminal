@@ -1,4 +1,4 @@
-import type {HistoryEntry, ScanItem, ScanMode, ScanOptions} from "./types";
+import type {HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types";
 
 // A batch that could not reach the manager (no network / timeout). It keeps its own copy of
 // the options (reject reason, return token, signature…) so it can be re-sent later unchanged.
@@ -46,6 +46,85 @@ export const createOutboxEntry = (mode: ScanMode, items: ScanItem[], options: Sc
 export const outboxItemCount = (outbox: OutboxEntry[]) => outbox.reduce((total, entry) => total + entry.items.length, 0);
 
 export const retryableEntries = (outbox: OutboxEntry[]) => outbox.filter((entry) => !entry.blocked);
+
+export const readOutboxPause = (value: unknown): boolean => {
+    if (typeof value !== "boolean") { throw new Error("Nie odczytano ustawienia automatycznej wysyłki."); }
+    return value;
+};
+
+export const retryQueuedEntries = async (queue: OutboxEntry[], actions: {
+    shouldPause(): boolean;
+    send(entry: OutboxEntry): Promise<TerminalResult>;
+    sent(entry: OutboxEntry, result: TerminalResult): void;
+    failed(entry: OutboxEntry, error: unknown, transient: boolean, attemptedAt: string): void;
+}): Promise<void> => {
+    for (const entry of queue) {
+        if (actions.shouldPause()) { return; }
+        const attemptedAt = new Date().toISOString();
+        let result: TerminalResult;
+        try { result = await actions.send(entry); }
+        catch (error) {
+            const transient = isTransientSendError(error);
+            actions.failed(entry, error, transient, attemptedAt);
+            if (transient) { return; }
+            continue;
+        }
+        actions.sent(entry, result);
+    }
+};
+
+export const outboxOptionRows = (entry: OutboxEntry): {label: string; value: string}[] => {
+    const rows: {label: string; value: string}[] = [];
+    const options = entry.options;
+    if (entry.mode === "RETURN" || entry.mode === "REJECT" || entry.mode === "MISS") {
+        rows.push({label: "Kod dostawcy", value: options.supplierCode.trim() || "Nie podano"});
+    }
+    if (entry.mode === "RETURN") { rows.push({label: "Token zwrotu", value: options.returnToken.trim() ? "Zapisany — wartość ukryta" : "Nie podano"}); }
+    if (entry.mode === "REJECT") { rows.push({label: "Powód odmowy", value: options.rejectReason.trim() || "Nie podano"}); }
+    if (entry.mode === "HANDOVER") {
+        rows.push({label: "Odbiorca", value: options.recipientName.trim() || "Nie podano"});
+        rows.push({label: "Podpis", value: options.signature ? "Zapisany" : "Brak"});
+    }
+    return rows;
+};
+
+export const outboxReport = (entries: OutboxEntry[], context: {totalBatches: number; paused: boolean}, now = new Date()) => [
+    "Manager Terminal — kolejka oczekujących operacji", `Utworzono: ${now.toLocaleString("pl-PL")}`,
+    `Automatyczne ponawianie: ${context.paused ? "wstrzymane" : "włączone"}`,
+    `Wybrane wysyłki: ${entries.length}/${context.totalBatches}`, `Kody w wybranych wysyłkach: ${outboxItemCount(entries)}`,
+    ...entries.flatMap((entry) => [
+        `Wysyłka ${entry.id} · ${entry.mode} · ${entry.blocked ? "wymaga uwagi" : "oczekuje"}`,
+        `Dodano: ${entry.queuedAt} · Próby: ${entry.attempts} · Ostatnia próba: ${entry.lastAttemptAt || "brak daty"}`,
+        ...entry.items.map((item) => `- ${item.code}`),
+    ]),
+    "Raport obejmuje całe wybrane wysyłki. Nie zawiera podpisów, danych odbiorcy, tokenów ani szczegółów błędów.",
+].join("\n");
+
+export const isScanQueued = (outbox: OutboxEntry[], mode: ScanMode, code: string) => Boolean(code.trim()) && outbox
+    .some((entry) => entry.mode === mode && entry.items.some((item) => item.code.trim() === code.trim()));
+
+export const restoreOutboxBatch = (pending: Record<ScanMode, ScanItem[]>, entry: OutboxEntry, retrying: boolean) => {
+    if (retrying || Object.values(pending).some((items) => items.length > 0)) { return null; }
+    return {pending: {...pending, [entry.mode]: [...entry.items].reverse()}, options: {...entry.options}};
+};
+
+export type LocalHistorySearch = {query: string; mode: ScanMode | "ALL"; period: "ALL" | "TODAY" | "WEEK"};
+export const localHistorySearchText = (text: string) => text.toLocaleLowerCase("pl-PL").normalize("NFD").replace(/\p{M}/gu, "").replace(/ł/g, "l");
+export const filterLocalOperations = (history: HistoryEntry[], outbox: OutboxEntry[], search: LocalHistorySearch, now = new Date()) => {
+    const query = localHistorySearchText(search.query.trim());
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (search.period === "WEEK" ? 6 : 0)).getTime();
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    const matches = (mode: ScanMode, timestamp: string, values: (string | null)[]) => {
+        const time = Date.parse(timestamp);
+        return (search.mode === "ALL" || search.mode === mode)
+            && (search.period === "ALL" || time >= start && time < end)
+            && (!query || localHistorySearchText([mode, ...values].filter(Boolean).join(" ")).includes(query));
+    };
+    return {
+        history: history.filter((entry) => matches(entry.mode, entry.sentAt, [entry.processId, entry.summary, entry.palletCode || null, ...entry.details.flatMap((detail) => [detail.code, detail.message, detail.newTrackingNumber || null])])),
+        outbox: outbox.filter((entry) => matches(entry.mode, entry.queuedAt, [entry.lastError, ...entry.items.map((item) => item.code)])),
+    };
+};
 
 const sameDay = (iso: string, now: Date) => {
     const date = new Date(iso);

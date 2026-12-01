@@ -70,6 +70,7 @@ export default function DeviceScreen() {
                 <Row label="Zalogowany" value={user?.username || "—"}/>
                 <Row label="Sesja ważna do" value={formatDateTime(operatorSessionExpiresAt)}/>
             </Card>
+            <Button label="Diagnostyka i raport dla wsparcia" icon="info" variant="secondary" onPress={() => router.push("/diagnostics")}/>
             <Button label="Wyrejestruj to urządzenie" variant="danger" onPress={runDeregistration} loading={working}/>
         </ScrollView>
     );

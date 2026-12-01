@@ -1,10 +1,11 @@
 import * as Haptics from "expo-haptics";
-import {router, useLocalSearchParams} from "expo-router";
-import React, {useEffect, useRef, useState} from "react";
-import {ActivityIndicator, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
+import {router, useFocusEffect, useLocalSearchParams} from "expo-router";
+import React, {useCallback, useRef, useState} from "react";
+import {ActivityIndicator, Alert, Keyboard, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
-import {ApiError} from "../api/client";
+import {ApiError, ManagerClient} from "../api/client";
 import {useTerminal} from "../state/TerminalContext";
+import {readJson, writeJson} from "../state/storage";
 import {
     eventLocation,
     eventTitle,
@@ -16,6 +17,9 @@ import {
     partyAddress,
     partyName,
     priorityLabel,
+    readRecentShipmentCodes,
+    rememberShipmentCode,
+    RECENT_SHIPMENT_LIMIT,
     routeEvents,
     serviceLevelLabel,
     SHIPMENT_STATUS_LABELS,
@@ -27,7 +31,7 @@ import {
 } from "../terminal/shipmentLookup";
 import type {ScanMode} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
-import {Banner, Card, Field, IconButton, Pill, SectionLabel, Tile} from "../ui/components";
+import {Banner, Button, Card, Chip, Field, IconButton, Pill, SectionLabel, Tile} from "../ui/components";
 import {Icon, IconName} from "../ui/Icon";
 import {colors, modeMeta, radius, spacing, typography} from "../ui/theme";
 
@@ -52,6 +56,11 @@ function DetailRow({label, value}: {label: string; value?: string | null}) {
 
 function PartyCard({title, party, actions}: {title: string; party: ShipmentParty; actions?: boolean}) {
     const address = partyAddress(party);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const open = (url: string) => {
+        setActionError(null);
+        void Linking.openURL(url).catch(() => setActionError("Nie udało się otworzyć aplikacji. Skorzystaj z telefonu lub adresu widocznego na karcie."));
+    };
     return (
         <Card>
             <View style={styles.partyRow}>
@@ -61,23 +70,24 @@ function PartyCard({title, party, actions}: {title: string; party: ShipmentParty
                 <View style={styles.partyText}>
                     <SectionLabel>{title}</SectionLabel>
                     <Text style={styles.partyName}>{partyName(party)}</Text>
-                    {address ? <Text style={styles.partyAddress}>{address}</Text> : null}
+                    {address ? <Text selectable style={styles.partyAddress}>{address}</Text> : null}
                     {party.email ? <Text style={styles.partyMeta}>{party.email}</Text> : null}
-                    {!actions && party.telephoneNumber ? <Text style={styles.partyMeta}>{party.telephoneNumber}</Text> : null}
+                    {party.telephoneNumber ? <Text selectable style={styles.partyMeta}>{party.telephoneNumber}</Text> : null}
                 </View>
                 {actions ? (
                     <View style={styles.partyActions}>
                         {party.telephoneNumber ? (
                             <IconButton icon="phone" label={`Zadzwoń: ${party.telephoneNumber}`} tone="success" size={42}
-                                        onPress={() => Linking.openURL(`tel:${party.telephoneNumber}`)}/>
+                                        onPress={() => open(`tel:${party.telephoneNumber}`)}/>
                         ) : null}
                         {address ? (
                             <IconButton icon="navigate" label="Nawiguj do adresu" tone="info" size={42}
-                                        onPress={() => Linking.openURL(mapsUrl(address))}/>
+                                        onPress={() => open(mapsUrl(address))}/>
                         ) : null}
                     </View>
                 ) : null}
             </View>
+            {actionError ? <Banner tone="warning" title="Nie wykonano akcji" description={actionError}/> : null}
         </Card>
     );
 }
@@ -98,26 +108,79 @@ const quickActions = (details: ShipmentLookupDetails): QuickAction[] => {
 };
 
 export default function ShipmentLookupScreen() {
+    const {client, serverUrl, user} = useTerminal();
+    const {code: initialParam} = useLocalSearchParams<{code?: string}>();
+    const initialCode = normalizeTrackingNumber(initialParam);
+    const storageKey = `terminal.recent-shipments.${JSON.stringify([serverUrl, user?.userId.value])}`;
+    return client && user ? <ShipmentLookupWorkspace key={JSON.stringify([storageKey, initialCode])} client={client} initialCode={initialCode} storageKey={storageKey}/>
+        : <Banner tone="warning" title="Zaloguj się, aby sprawdzić przesyłkę"/>;
+}
+
+function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: ManagerClient; initialCode: string; storageKey: string}) {
     const insets = useSafeAreaInsets();
-    const {client, addScan} = useTerminal();
-    const params = useLocalSearchParams<{code?: string}>();
+    const {addScan} = useTerminal();
     const [code, setCode] = useState("");
     const [cameraOn, setCameraOn] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [details, setDetails] = useState<ShipmentLookupDetails | null>(null);
+    const [eventLimit, setEventLimit] = useState(HISTORY_LIMIT);
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const focused = useRef(false);
+    const generation = useRef(0);
+    const openedInitialCode = useRef(false);
+    const [recent, setRecent] = useState<string[]>([]);
+    const recentRef = useRef<string[]>([]);
+    const recentReady = useRef(false);
+    const recentRead = useRef(Promise.resolve());
+    const recentWrites = useRef(Promise.resolve());
+    const recentVersion = useRef(0);
+    const recentWriteError = useRef(false);
+    const [recentOpen, setRecentOpen] = useState(false);
+    const [recentError, setRecentError] = useState<string | null>(null);
+    const [recentSaveFailed, setRecentSaveFailed] = useState(false);
+    const recentReadVersion = useRef(0);
 
-    const search = async (rawValue: string) => {
+    const storeRecent = useCallback((next: string[]) => {
+        recentRef.current = next; setRecent(next);
+        const version = ++recentVersion.current;
+        recentWrites.current = recentWrites.current.then(() => writeJson(storageKey, next, true))
+            .then(() => { if (version === recentVersion.current) { recentWriteError.current = false; setRecentSaveFailed(false); setRecentError(null); } })
+            .catch(() => { if (version === recentVersion.current) {
+                recentWriteError.current = true; setRecentSaveFailed(true);
+                setRecentError("Nie zapisano ostatnich numerów na urządzeniu. Są dostępne w tym widoku.");
+            } });
+    }, [storageKey]);
+
+    const loadRecent = useCallback(() => {
+        const version = recentVersion.current;
+        const readVersion = ++recentReadVersion.current;
+        const active = () => focused.current && readVersion === recentReadVersion.current;
+        recentReady.current = false;
+        recentRead.current = (async () => {
+            try {
+                await recentWrites.current;
+                const saved = recentWriteError.current ? recentRef.current : readRecentShipmentCodes(await readJson<unknown>(storageKey, [], true));
+                if (active() && version === recentVersion.current) {
+                    recentRef.current = saved; setRecent(saved); recentReady.current = true;
+                    if (!recentWriteError.current) { setRecentError(null); }
+                }
+            } catch {
+                if (active()) { setRecentError("Nie odczytano ostatnich numerów. Wyszukiwanie działa; lista nie będzie nadpisana. Ponów odczyt."); }
+            }
+        })();
+        return recentRead.current;
+    }, [storageKey]);
+
+    const search = useCallback(async (rawValue: string) => {
         const trackingNumber = normalizeTrackingNumber(rawValue);
         if (!trackingNumber) {
             setError("Wpisz lub zeskanuj numer śledzenia.");
             return;
         }
-        if (!client) {
-            setError("Brak połączenia z serwerem. Zaloguj się ponownie.");
-            return;
-        }
+        if (!focused.current) { return; }
+        const current = ++generation.current;
+        const active = () => focused.current && generation.current === current;
         setCode(trackingNumber);
         setCameraOn(false);
         Keyboard.dismiss();
@@ -125,30 +188,49 @@ export default function ShipmentLookupScreen() {
         setLoading(true);
         setError(null);
         setDetails(null);
+        setEventLimit(HISTORY_LIMIT);
         try {
-            setDetails(await client.shipmentByTrackingNumber(trackingNumber));
+            const loaded = await client.shipmentByTrackingNumber(trackingNumber);
+            if (!active()) { return; }
+            setDetails(loaded);
+            setLoading(false);
+            await recentRead.current;
+            if (active() && recentReady.current) {
+                storeRecent(rememberShipmentCode(recentRef.current, loaded.shipment.trackingNumber.value));
+            }
         } catch (exception) {
+            if (!active()) { return; }
             setError(exception instanceof ApiError && exception.status === 404
                 ? `Nie znaleziono przesyłki ${trackingNumber}.`
                 : (exception as Error).message);
         } finally {
-            setLoading(false);
+            if (active()) { setLoading(false); }
         }
-    };
+    }, [client, storeRecent]);
 
-    const initialCode = params.code;
-    useEffect(() => {
-        if (!initialCode) {
-            return;
+    useFocusEffect(useCallback(() => {
+        focused.current = true;
+        void loadRecent();
+        if (initialCode && !openedInitialCode.current) {
+            openedInitialCode.current = true;
+            void search(initialCode);
         }
-        // Search once for the code passed in from history; later searches are user-driven.
-        const timer = setTimeout(() => search(initialCode), 0);
-        return () => clearTimeout(timer);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [initialCode]);
+        return () => { focused.current = false; generation.current++; recentReadVersion.current++; setCameraOn(false); setLoading(false); };
+    }, [initialCode, loadRecent, search]));
+
+    const clearRecent = () => {
+        const clear = () => { recentReady.current = true; storeRecent([]); };
+        const message = "Usuniemy zapisane numery sprawdzanych paczek dla tego operatora i serwera. Skany i kolejka wysyłek pozostaną dostępne.";
+        if (Platform.OS === "web") { if (window.confirm(message)) { clear(); } }
+        else { Alert.alert("Wyczyścić ostatnie numery?", message, [{text: "Anuluj", style: "cancel"}, {text: "Wyczyść", style: "destructive", onPress: clear}]); }
+    };
 
     const runQuickAction = (action: QuickAction) => {
         const outcome = addScan(action.mode, action.code);
+        if (outcome === "queued") {
+            router.push({pathname: "/history", params: {code: action.code, queued: "1"}});
+            return;
+        }
         if (Platform.OS !== "web") {
             Haptics.notificationAsync(outcome === "invalid"
                 ? Haptics.NotificationFeedbackType.Error
@@ -158,7 +240,8 @@ export default function ShipmentLookupScreen() {
     };
 
     const shipment = details?.shipment;
-    const events = details ? routeEvents(details).slice(0, HISTORY_LIMIT) : [];
+    const allEvents = details ? routeEvents(details) : [];
+    const events = allEvents.slice(0, eventLimit);
     const tone = shipment ? statusTone(shipment.shipmentStatus) : "info";
     const step = shipment ? statusStep(shipment.shipmentStatus) : null;
     const actions = details ? quickActions(details) : [];
@@ -182,7 +265,6 @@ export default function ShipmentLookupScreen() {
                             submitBehavior="submit"
                             {...WEB_KEEP_FOCUS_ON_SUBMIT}
                             returnKeyType="search"
-                            autoFocus={!initialCode}
                             autoCapitalize="characters"
                             placeholder="Numer śledzenia"
                             showSoftInputOnFocus={!cameraOn}
@@ -198,6 +280,18 @@ export default function ShipmentLookupScreen() {
                                 disabled={!code.trim() || loading} onPress={() => search(code)}/>
                 </View>
                 {cameraOn ? <BarcodeCamera onScan={search}/> : null}
+                {recent.length || recentError ? <Card>
+                    <Button label={`${recentOpen ? "Ukryj" : "Pokaż"} ostatnie numery (${recent.length})`} icon="history" variant="ghost" onPress={() => setRecentOpen((value) => !value)}/>
+                    {recentError ? <Banner tone="warning" title="Sprawdź listę ostatnich numerów" description={recentError}
+                        action={recentSaveFailed ? {label: "Ponów zapis", onPress: () => storeRecent(recentRef.current)}
+                            : {label: "Ponów odczyt", onPress: () => { void loadRecent(); }}}/> : null}
+                    {recentOpen ? <>
+                        <Text style={styles.emptyText}>Zapisujemy tylko ostatnie {RECENT_SHIPMENT_LIMIT} numerów. Dotknięcie numeru ponownie pobiera aktualne dane z managera.</Text>
+                        <View style={styles.recentCodes}>{recent.map((number) => <Chip key={number} label={number} selected={shipment?.trackingNumber.value === number}
+                            onPress={() => { void search(number); }}/>)}</View>
+                        <Button label="Wyczyść ostatnie numery" variant="ghost" onPress={clearRecent}/>
+                    </> : null}
+                </Card> : null}
 
                 {loading ? <ActivityIndicator color={colors.primary} size="large" style={styles.loader}/> : null}
                 {error ? <Banner tone="danger" title="Nie można wyświetlić przesyłki" description={error}/> : null}
@@ -243,6 +337,15 @@ export default function ShipmentLookupScreen() {
                         </Card>
 
                         <PartyCard title="Odbiorca" party={shipment.recipient} actions/>
+                        <Tile icon="mapPin" iconColor={colors.primary} title="Znajdź w mojej trasie"
+                              subtitle="Odszukaj przystanek wśród przypisanych do Ciebie dostaw"
+                              onPress={() => router.push({pathname: "/my-route", params: {code: shipment.trackingNumber.value}})}/>
+                        <Tile icon="history" iconColor={colors.infoText} title="Moje operacje z tą paczką"
+                              subtitle="Wyszukaj numer w procesach zarejestrowanych przez Twoje konto"
+                              onPress={() => router.push({pathname: "/processes", params: {code: shipment.trackingNumber.value}})}/>
+                        <Tile icon="alert" iconColor={colors.warning} title="Problemy z przesyłką"
+                              subtitle="Zgłoś problem, dodaj zdjęcie i sprawdź historię zgłoszeń"
+                              onPress={() => router.push({pathname: "/shipment-incidents", params: {code: shipment.trackingNumber.value}})}/>
                         {shipment.recipient.postalCode || shipment.recipient.city ? (
                             <Tile icon="mapPin" iconColor={colors.primary} title="Punkty odbioru blisko odbiorcy"
                                   subtitle={`Wyszukaj w: ${shipment.recipient.postalCode || shipment.recipient.city}`}
@@ -254,7 +357,7 @@ export default function ShipmentLookupScreen() {
                         <PartyCard title="Nadawca" party={shipment.sender}/>
 
                         <Card style={styles.timelineCard}>
-                            <SectionLabel>Historia zdarzeń</SectionLabel>
+                            <SectionLabel>{`Historia zdarzeń (${events.length}/${allEvents.length})`}</SectionLabel>
                             {!events.length ? <Text style={styles.emptyText}>Brak zarejestrowanych zdarzeń.</Text> : null}
                             <View>
                                 {events.map((event, index) => {
@@ -278,6 +381,8 @@ export default function ShipmentLookupScreen() {
                                     );
                                 })}
                             </View>
+                            {allEvents.length > events.length ? <Button label={`Pokaż kolejne zdarzenia (pozostało ${allEvents.length - events.length})`} icon="history" variant="ghost"
+                                onPress={() => setEventLimit((value) => value + HISTORY_LIMIT)}/> : null}
                         </Card>
 
                         <Card>
@@ -321,6 +426,7 @@ const styles = StyleSheet.create({
     pressed: {opacity: 0.85, transform: [{scale: 0.985}]},
     searchRow: {flexDirection: "row", alignItems: "center", gap: spacing.sm},
     searchInput: {flex: 1},
+    recentCodes: {flexDirection: "row", flexWrap: "wrap", gap: spacing.sm},
     loader: {marginTop: spacing.lg},
     emptyBox: {alignItems: "center", gap: spacing.sm, paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl},
     emptyTitle: {color: colors.text, fontSize: 17, fontWeight: "700"},

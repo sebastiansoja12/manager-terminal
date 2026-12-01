@@ -1,9 +1,93 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createOutboxEntry, dayStats, historyStatus, isTransientSendError, outboxItemCount, retryableEntries} from "./outbox.ts";
-import type {HistoryEntry, ScanOptions} from "./types.ts";
+import {createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
+import type {HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types.ts";
+import {readSignaturePreview, signatureSvg} from "./signature.ts";
 
 const options: ScanOptions = {supplierCode: "", rejectReason: "Uszkodzona paczka", returnToken: "", recipientName: "", signature: ""};
+
+test("restores only an explicit queue pause preference and refuses ambiguous saved settings", () => {
+    assert.equal(readOutboxPause(true), true);
+    assert.equal(readOutboxPause(false), false);
+    for (const value of [null, undefined, "false", 0, {}]) { assert.throws(() => readOutboxPause(value), /Nie odczytano/); }
+});
+
+test("shows only the original fields used by a queued operation and hides the return token value", () => {
+    const queued = createOutboxEntry("RETURN", [], {...options, supplierCode: " SUP-1 ", returnToken: "SECRET_TOKEN", recipientName: "PRIVATE_NAME", signature: "PRIVATE_SIGNATURE"}, "timeout");
+    assert.deepEqual(outboxOptionRows(queued), [{label: "Kod dostawcy", value: "SUP-1"}, {label: "Token zwrotu", value: "Zapisany — wartość ukryta"}]);
+    assert.deepEqual(outboxOptionRows({...queued, mode: "COLLECT"}), []);
+    assert.deepEqual(outboxOptionRows({...queued, mode: "PALLET"}), []);
+    assert.deepEqual(outboxOptionRows({...queued, mode: "MISS"}), [{label: "Kod dostawcy", value: "SUP-1"}]);
+    assert.equal(outboxOptionRows({...queued, mode: "HANDOVER"})[0].value, "PRIVATE_NAME");
+    assert.deepEqual(outboxOptionRows({...queued, mode: "REJECT"})[1], {label: "Powód odmowy", value: "Uszkodzona paczka"});
+    assert.doesNotMatch(JSON.stringify(outboxOptionRows(queued)), /SECRET_TOKEN|PRIVATE_/);
+});
+
+test("queue reports preserve whole selected batches and exclude private options and raw fault contents", () => {
+    const queued = createOutboxEntry("HANDOVER", [{code: "PKG-1", scannedAt: ""}, {code: "PKG-2", scannedAt: ""}],
+        {...options, signature: "PRIVATE_SIGNATURE", recipientName: "PRIVATE_SIGNER", returnToken: "PRIVATE_TOKEN"}, "PRIVATE_FAULT");
+    const report = outboxReport([queued], {totalBatches: 7, paused: true});
+    assert.match(report, /Wybrane wysyłki: 1\/7/);
+    assert.match(report, /PKG-1/); assert.match(report, /PKG-2/); assert.match(report, /wstrzymane/);
+    assert.doesNotMatch(report, /PRIVATE_/);
+    assert.match(outboxReport([], {totalBatches: 7, paused: false}), /Kody w wybranych wysyłkach: 0/);
+});
+
+test("automatic queue pause lets an in-flight response finish and prevents starting the next batch", async () => {
+    const queue = ["A", "B"].map((code) => createOutboxEntry("HANDOVER", [{code, scannedAt: ""}], options, "timeout"));
+    const attempted: string[] = [];
+    const completed: string[] = [];
+    let paused = false;
+    let finishRequest: (result: TerminalResult) => void = () => assert.fail("Request has not started");
+    const inFlight = new Promise<TerminalResult>((resolve) => { finishRequest = resolve; });
+    const actions = {
+        shouldPause: () => paused,
+        send: async (item: typeof queue[number]) => { attempted.push(item.items[0].code); return inFlight; },
+        sent: (item: typeof queue[number]) => { completed.push(item.items[0].code); },
+        failed: () => assert.fail("successful response must not become a failure"),
+    };
+    const running = retryQueuedEntries(queue, actions);
+    assert.deepEqual(attempted, ["A"]);
+    assert.deepEqual(completed, []);
+    paused = true;
+    finishRequest({mode: "HANDOVER", processId: "p-1", success: true, details: [], summary: null});
+    await running;
+    assert.deepEqual(attempted, ["A"]); assert.deepEqual(completed, ["A"]);
+    await retryQueuedEntries(queue, actions);
+    assert.deepEqual(attempted, ["A"]);
+    await retryQueuedEntries(queue.slice(1), {...actions, shouldPause: () => false});
+    assert.deepEqual(attempted, ["A", "B"]);
+    assert.equal(queue.length, 2);
+});
+
+test("a local result handler failure never treats an acknowledged batch as a transport retry", async () => {
+    const queued = createOutboxEntry("COLLECT", [{code: "PKG-1", scannedAt: ""}], options, "timeout");
+    await assert.rejects(retryQueuedEntries([queued], {
+        shouldPause: () => false,
+        send: async () => ({mode: "COLLECT", processId: "p-1", success: true, details: [], summary: null}),
+        sent: () => { throw new Error("Local result failure"); },
+        failed: () => assert.fail("Do not turn a confirmed server result into a failed send"),
+    }), /Local result failure/);
+});
+
+test("queue retry stops on a transport failure, retains original options and continues after a rejected batch", async () => {
+    const original = {...options, signature: "SAVED_SIGNATURE", recipientName: "ORIGINAL_NAME"};
+    const queue = ["A", "B"].map((code) => createOutboxEntry("HANDOVER", [{code, scannedAt: ""}], original, "timeout"));
+    const failures: boolean[] = [];
+    let calls = 0;
+    const actions = {
+        shouldPause: () => false,
+        send: async (item: typeof queue[number]): Promise<never> => { calls++; assert.deepEqual(item.options, original); throw {status: 503}; },
+        sent: () => assert.fail("failed response must not be recorded as sent"),
+        failed: (_entry: unknown, _error: unknown, transient: boolean, attemptedAt: string) => { failures.push(transient); assert.ok(Number.isFinite(Date.parse(attemptedAt))); },
+    };
+    await retryQueuedEntries(queue, actions);
+    assert.equal(calls, 1); assert.deepEqual(failures, [true]);
+    calls = 0; failures.length = 0;
+    await retryQueuedEntries(queue, {...actions, send: async () => { calls++; throw {status: 400}; }});
+    assert.equal(calls, 2); assert.deepEqual(failures, [false, false]);
+});
+const pending = (): Record<ScanMode, ScanItem[]> => ({COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: []});
 
 const entry = (overrides: Partial<HistoryEntry>): HistoryEntry => ({
     id: "1",
@@ -17,6 +101,71 @@ const entry = (overrides: Partial<HistoryEntry>): HistoryEntry => ({
     ...overrides,
 });
 
+test("restores complete batches with their original options and scan ordering", () => {
+    const original = {...options, returnToken: "TOKEN", recipientName: "SIGNER", signature: "<svg/>"};
+    const queued = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: "08:00"}, {code: "B", scannedAt: "08:01"}], original, "timeout");
+    const before = pending();
+    const result = restoreOutboxBatch(before, queued, false)!;
+    assert.deepEqual(result.pending.HANDOVER.map((item) => item.code), ["B", "A"]);
+    assert.deepEqual(result.options, original);
+    assert.notEqual(result.options, queued.options);
+    assert.equal(before.HANDOVER.length, 0);
+    assert.deepEqual(queued.items.map((item) => item.code), ["A", "B"]);
+});
+test("does not restore over scans in any mode or during an in-flight retry", () => {
+    const queued = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}], options, "timeout");
+    assert.equal(restoreOutboxBatch(pending(), queued, true), null);
+    assert.equal(restoreOutboxBatch({...pending(), COLLECT: [{code: "OTHER", scannedAt: ""}]}, queued, false), null);
+    assert.equal(queued.items.length, 1);
+});
+test("local history searches codes, messages and process IDs without searching private batch options", () => {
+    const sent = entry({processId: "6047483447382963523", details: [{code: "PKG-1", success: true, message: "Przesyłka załadowana"}]});
+    const queued = createOutboxEntry("HANDOVER", [{code: "PKG-2", scannedAt: ""}, {code: "PKG-3", scannedAt: ""}],
+        {...options, returnToken: "SECRET_TOKEN", signature: "SECRET_SIGNATURE", recipientName: "PRIVATE_SIGNER"}, "Timeout");
+    const search = (query: string) => filterLocalOperations([sent], [queued], {query, mode: "ALL", period: "ALL"});
+    assert.equal(search("pkg-1").history.length, 1);
+    assert.equal(search("zaladowana").history.length, 1);
+    assert.equal(search("6047483447382963523").history.length, 1);
+    assert.equal(search("timeout").outbox.length, 1);
+    assert.equal(search("PKG-3").outbox[0], queued);
+    assert.equal(search("PKG-3").outbox[0].items.length, 2);
+    for (const privateValue of ["SECRET_TOKEN", "SECRET_SIGNATURE", "PRIVATE_SIGNER"]) {
+        assert.deepEqual(search(privateValue), {history: [], outbox: []});
+    }
+});
+test("local history combines mode and local calendar date filters without mutating batches", () => {
+    const now = new Date(2026, 10, 24, 12);
+    const stamp = (day: number) => new Date(2026, 10, day, 10).toISOString();
+    const history = [entry({id: "today", sentAt: stamp(24)}), entry({id: "week", sentAt: stamp(18)}),
+        entry({id: "old", sentAt: stamp(17)}), entry({id: "tomorrow", sentAt: stamp(25)}), entry({id: "mode", mode: "MISS", sentAt: stamp(24)})];
+    assert.deepEqual(filterLocalOperations(history, [], {query: "", mode: "COLLECT", period: "TODAY"}, now).history.map((row) => row.id), ["today"]);
+    assert.deepEqual(filterLocalOperations(history, [], {query: "", mode: "ALL", period: "WEEK"}, now).history.map((row) => row.id), ["today", "week", "mode"]);
+    assert.equal(history.length, 5);
+});
+
+test("detects queued scans only in the same process mode and preserves identifier case", () => {
+    const queue = [createOutboxEntry("COLLECT", [{code: "PKG-1", scannedAt: ""}], options, "timeout")];
+    assert.equal(isScanQueued(queue, "COLLECT", " PKG-1 "), true);
+    assert.equal(isScanQueued(queue, "HANDOVER", "PKG-1"), false);
+    assert.equal(isScanQueued(queue, "COLLECT", "pkg-1"), false);
+    assert.equal(isScanQueued(queue, "COLLECT", "PKG-10"), false);
+    assert.equal(isScanQueued(queue, "COLLECT", ""), false);
+    assert.equal(isScanQueued([{...queue[0], blocked: true}], "COLLECT", "PKG-1"), true);
+});
+
+test("restored handover options retain an actual renderable signature after persistence", () => {
+    const signature = signatureSvg([[{x: 10, y: 20}, {x: 30, y: 40}]], 200, 240);
+    const queued = createOutboxEntry("HANDOVER", [{code: "PKG-1", scannedAt: ""}], {...options, recipientName: "Signer", signature}, "timeout");
+    const restored = restoreOutboxBatch(pending(), JSON.parse(JSON.stringify(queued)), false)!;
+    assert.equal(restored.options.signature, signature);
+    assert.deepEqual(readSignaturePreview(restored.options.signature), {width: 200, height: 240, paths: ["M10 20 L30 40"]});
+});
+
+test("new return tracking numbers remain searchable in structured local results", () => {
+    const result = entry({mode: "RETURN", details: [{code: "OLD", newTrackingNumber: "NEW-6047483447382963523", success: true, message: "Accepted"}]});
+    assert.equal(filterLocalOperations([result], [], {query: "new-6047483447382963523", mode: "ALL", period: "ALL"}).history[0], result);
+});
+
 test("treats only connection problems and temporary unavailability as transient", () => {
     const network = Object.assign(new Error("Brak połączenia z serwerem"), {status: 0});
     const unavailable = Object.assign(new Error("Błąd serwera (503)"), {status: 503});
@@ -26,6 +175,9 @@ test("treats only connection problems and temporary unavailability as transient"
     assert.equal(isTransientSendError(unavailable), true);
     assert.equal(isTransientSendError(server), false);
     assert.equal(isTransientSendError(unauthorized), false);
+    for (const status of [403, 404]) {
+        assert.equal(isTransientSendError(Object.assign(new Error("Access denied or missing resource"), {status})), false);
+    }
     assert.equal(isTransientSendError(new Error("fault")), false);
     assert.equal(isTransientSendError(null), false);
 });

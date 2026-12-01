@@ -5,10 +5,12 @@ import React, {createContext, useCallback, useContext, useEffect, useMemo, useRe
 import {AppState, Platform} from "react-native";
 import {ApiError, CurrentUser, DeviceAssignmentMode, DeviceHeartbeat, ManagerClient, ManagerDevice, normalizeServerUrl} from "../api/client";
 import {formatActivationCode, isDeviceCredentialFault} from "../terminal/activation";
-import {createOutboxEntry, isTransientSendError, OutboxEntry, RETRY_INTERVAL_MS} from "../terminal/outbox";
+import {createOutboxEntry, isScanQueued, isTransientSendError, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
 import {modeIsSingleScan} from "../terminal/soap";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
 import type {DeviceInformation, HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
+import {summarizeLocalWork} from "../terminal/day";
+import type {LocalWorkSummary} from "../terminal/day";
 import {readJson, readSecret, writeJson, writeSecret} from "./storage";
 
 export type RegisteredDevice = {
@@ -19,7 +21,7 @@ export type RegisteredDevice = {
     assignmentMode?: DeviceAssignmentMode | null;
 };
 
-export type AddScanResult = "added" | "duplicate" | "invalid" | "replaced";
+export type AddScanResult = "added" | "duplicate" | "invalid" | "replaced" | "queued";
 
 export type ConnectionState = "online" | "offline" | "unknown";
 
@@ -29,9 +31,9 @@ export type SendOutcome =
 
 type PendingScans = Record<ScanMode, ScanItem[]>;
 
-const EMPTY_PENDING: PendingScans = {COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: []};
+const EMPTY_PENDING: PendingScans = {COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: [], OUT_FOR_DELIVERY: []};
 const DEFAULT_OPTIONS: ScanOptions = {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""};
-const HISTORY_LIMIT = 50;
+export const HISTORY_LIMIT = 50;
 
 const KEYS = {
     serverUrl: "terminal.serverUrl",
@@ -45,6 +47,7 @@ const KEYS = {
     options: "terminal.options",
     supplierConfiguration: "terminal.supplierConfiguration",
     outbox: "terminal.outbox",
+    outboxPaused: "terminal.outboxPaused",
     lastMode: "terminal.lastMode",
     cameraPreferred: "terminal.cameraPreferred",
 };
@@ -95,11 +98,15 @@ type TerminalState = {
     outbox: OutboxEntry[];
     connection: ConnectionState;
     retrying: boolean;
+    outboxPaused: boolean;
+    outboxPauseSaveError: boolean;
+    setOutboxPaused: (paused: boolean) => void;
     lastMode: ScanMode;
     cameraPreferred: boolean;
     activate: (serverUrl: string, activationCode: string) => Promise<void>;
     login: (username: string, password: string) => Promise<void>;
-    logout: () => Promise<void>;
+    logout: (requireServerConfirmation?: boolean) => Promise<void>;
+    getUnfinishedWork: () => LocalWorkSummary;
     deregister: () => Promise<void>;
     addScan: (mode: ScanMode, rawCode: string) => AddScanResult;
     removeScan: (mode: ScanMode, code: string) => void;
@@ -108,8 +115,8 @@ type TerminalState = {
     send: (mode: ScanMode) => Promise<SendOutcome>;
     clearHistory: () => void;
     retryOutbox: (entryId?: string) => Promise<void>;
-    restoreOutboxEntry: (entryId: string) => void;
-    discardOutboxEntry: (entryId: string) => void;
+    restoreOutboxEntry: (entryId: string) => boolean;
+    discardOutboxEntry: (entryId: string) => boolean;
     setLastMode: (mode: ScanMode) => void;
     setCameraPreferred: (value: boolean) => void;
     storeSupplierConfiguration: (configuration: SupplierConfiguration) => void;
@@ -142,6 +149,11 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
     const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
     const [connection, setConnection] = useState<ConnectionState>("unknown");
     const [retrying, setRetrying] = useState(false);
+    const [outboxPaused, setOutboxPausedState] = useState(true);
+    const [outboxPauseSaveError, setOutboxPauseSaveError] = useState(false);
+    const outboxPausedRef = useRef(true);
+    const pauseWrites = useRef(Promise.resolve());
+    const pauseVersion = useRef(0);
     const [lastMode, setLastModeState] = useState<ScanMode>("COLLECT");
     const [cameraPreferred, setCameraPreferredState] = useState(false);
     const pendingRef = useRef(pending);
@@ -154,7 +166,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         (async () => {
             const [
                 storedUrl, storedUser, storedDevice, storedPairKey, storedSession, storedPending, storedHistory, storedOptions,
-                storedConfiguration, storedOutbox, storedLastMode, storedCameraPreferred,
+                storedConfiguration, storedOutbox, storedLastMode, storedCameraPreferred, storedOutboxPaused,
             ] = await Promise.all([
                 readJson<string>(KEYS.serverUrl, ""),
                 readJson<CurrentUser | null>(KEYS.user, null),
@@ -168,6 +180,8 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 readJson<OutboxEntry[]>(KEYS.outbox, []),
                 readJson<ScanMode>(KEYS.lastMode, "COLLECT"),
                 readJson<boolean>(KEYS.cameraPreferred, false),
+                readJson<unknown>(KEYS.outboxPaused, false, true).then(readOutboxPause)
+                    .catch(() => { setOutboxPauseSaveError(true); return true; }),
             ]);
             setServerUrl(storedUrl);
             setUser(storedUser);
@@ -182,8 +196,19 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             setOutbox(storedOutbox);
             setLastModeState(storedLastMode);
             setCameraPreferredState(storedCameraPreferred);
+            outboxPausedRef.current = storedOutboxPaused;
+            setOutboxPausedState(storedOutboxPaused);
             setReady(true);
         })();
+    }, []);
+
+    const setOutboxPaused = useCallback((paused: boolean) => {
+        outboxPausedRef.current = paused;
+        setOutboxPausedState(paused);
+        const version = ++pauseVersion.current;
+        pauseWrites.current = pauseWrites.current.then(() => writeJson(KEYS.outboxPaused, paused, true))
+            .then(() => { if (version === pauseVersion.current) { setOutboxPauseSaveError(false); } })
+            .catch(() => { if (version === pauseVersion.current) { setOutboxPauseSaveError(true); } });
     }, []);
 
     useEffect(() => {
@@ -293,17 +318,26 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             });
     }, [ready, user, client, storeSupplierConfiguration]);
 
-    const endSession = useCallback(async () => {
+    const getUnfinishedWork = useCallback(() => summarizeLocalWork(pendingRef.current, outboxRef.current, retryingRef.current), []);
+
+    const endSession = useCallback(async (requireServerConfirmation = false) => {
         if (client && pairKey && user) {
-            await client.endOperatorSession(pairKey).catch(() => undefined);
+            if (requireServerConfirmation) {
+                await client.endOperatorSession(pairKey);
+            } else {
+                await client.endOperatorSession(pairKey).catch(() => undefined);
+            }
         }
-        await client?.logout();
+        await client?.logout(requireServerConfirmation);
     }, [client, pairKey, user]);
 
-    const logout = useCallback(async () => {
-        await endSession();
+    const logout = useCallback(async (requireServerConfirmation = false) => {
+        if (requireServerConfirmation && (!client || !pairKey || !user || !getUnfinishedWork().canFinish)) {
+            throw new Error("Nie można zakończyć pracy: sprawdź sesję oraz niewysłane operacje.");
+        }
+        await endSession(requireServerConfirmation);
         await clearOperator();
-    }, [endSession, clearOperator]);
+    }, [endSession, clearOperator, client, pairKey, user, getUnfinishedWork]);
 
     const deregister = useCallback(async () => {
         await endSession();
@@ -352,6 +386,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         if (!code) {
             return "invalid";
         }
+        if (isScanQueued(outboxRef.current, mode, code)) { return "queued"; }
         const current = pendingRef.current[mode];
         if (current.some((item) => item.code === code)) {
             return "duplicate";
@@ -421,8 +456,8 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         }
     }, [client, deviceInformation, options, recordHistory, updateOutbox]);
 
-    const retryOutbox = useCallback(async (entryId?: string) => {
-        if (!client || !user || retryingRef.current) {
+    const retryOutbox = useCallback(async (entryId?: string, automatic = false) => {
+        if (!client || !user || retryingRef.current || automatic && outboxPausedRef.current) {
             return;
         }
         if (entryId) {
@@ -436,26 +471,25 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         setRetrying(true);
         try {
             const information = deviceInformation();
-            for (const entry of queue) {
-                const attemptAt = new Date().toISOString();
-                try {
-                    const result = await client.sendScans(entry.mode, information, entry.items, entry.options);
+            await retryQueuedEntries(queue, {
+                shouldPause: () => automatic && outboxPausedRef.current,
+                send: (entry) => client.sendScans(entry.mode, information, entry.items, entry.options),
+                sent: (entry, result) => {
                     setConnection("online");
                     updateOutbox((current) => current.filter((item) => item.id !== entry.id));
                     recordHistory(result, entry.items.length);
-                } catch (error) {
-                    const transient = isTransientSendError(error);
+                },
+                failed: (entry, error, transient, attemptAt) => {
                     updateOutbox((current) => current.map((item) => (item.id === entry.id
                         ? {...item, attempts: item.attempts + 1, lastAttemptAt: attemptAt, lastError: (error as Error).message, blocked: !transient}
                         : item)));
                     if (transient) {
                         setConnection("offline");
-                        break;
                     }
-                }
-            }
+                },
+            });
         } catch {
-            // Device is not activated any more; entries stay in the outbox.
+            // Keep any remaining entries when activation or local result handling fails.
         } finally {
             retryingRef.current = false;
             setRetrying(false);
@@ -465,48 +499,47 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
     const restoreOutboxEntry = useCallback((entryId: string) => {
         const entry = outboxRef.current.find((item) => item.id === entryId);
         if (!entry) {
-            return;
+            return false;
         }
-        const next = {
-            ...pendingRef.current,
-            [entry.mode]: [
-                ...entry.items.slice().reverse(),
-                ...pendingRef.current[entry.mode].filter((item) => !entry.items.some((queued) => queued.code === item.code)),
-            ],
-        };
-        pendingRef.current = next;
-        setPending(next);
+        const restored = restoreOutboxBatch(pendingRef.current, entry, retryingRef.current);
+        if (!restored) { return false; }
+        pendingRef.current = restored.pending;
+        setPending(restored.pending);
+        setOptions(restored.options);
         updateOutbox((current) => current.filter((item) => item.id !== entryId));
-    }, [updateOutbox]);
+        return true;
+    }, [updateOutbox, setOptions]);
 
     const discardOutboxEntry = useCallback((entryId: string) => {
+        if (retryingRef.current) { return false; }
         updateOutbox((current) => current.filter((item) => item.id !== entryId));
+        return true;
     }, [updateOutbox]);
 
     const hasRetryableOutbox = outbox.some((entry) => !entry.blocked);
 
     useEffect(() => {
-        if (!ready || !user || !client || !hasRetryableOutbox) {
+        if (!ready || !user || !client || !hasRetryableOutbox || outboxPaused) {
             return;
         }
-        retryOutbox();
-        const timer = setInterval(() => retryOutbox(), RETRY_INTERVAL_MS);
+        void retryOutbox(undefined, true);
+        const timer = setInterval(() => { void retryOutbox(undefined, true); }, RETRY_INTERVAL_MS);
         const subscription = AppState.addEventListener("change", (state) => {
             if (state === "active") {
-                retryOutbox();
+                void retryOutbox(undefined, true);
             }
         });
         return () => {
             clearInterval(timer);
             subscription.remove();
         };
-    }, [ready, user, client, hasRetryableOutbox, retryOutbox]);
+    }, [ready, user, client, hasRetryableOutbox, retryOutbox, outboxPaused]);
 
     useEffect(() => {
-        if (connection === "online" && hasRetryableOutbox) {
-            retryOutbox();
+        if (connection === "online" && hasRetryableOutbox && !outboxPaused) {
+            void retryOutbox(undefined, true);
         }
-    }, [connection, hasRetryableOutbox, retryOutbox]);
+    }, [connection, hasRetryableOutbox, retryOutbox, outboxPaused]);
 
     const setLastMode = useCallback((mode: ScanMode) => {
         setLastModeState(mode);
@@ -527,11 +560,13 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
         options, supplierConfiguration, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
         deregister, addScan, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
-        retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred,
+        retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
+        outboxPaused, outboxPauseSaveError, setOutboxPaused,
     }), [ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
         options, supplierConfiguration, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
         deregister, addScan, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
-        retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred]);
+        retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
+        outboxPaused, outboxPauseSaveError, setOutboxPaused]);
 
     return <TerminalContext.Provider value={value}>{children}</TerminalContext.Provider>;
 }

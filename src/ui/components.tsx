@@ -1,9 +1,8 @@
-import {router, usePathname} from "expo-router";
-import React from "react";
+import React, {useState} from "react";
 import {ActivityIndicator, Pressable, StyleSheet, Text, TextInput, TextInputProps, View, ViewStyle} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Icon, IconName} from "./Icon";
-import {colors, radius, spacing, typography} from "./theme";
+import {colors, radius, shadows, spacing, typography} from "./theme";
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
@@ -32,6 +31,8 @@ export function Button({label, onPress, variant = "primary", icon, disabled, loa
         <Pressable
             accessibilityRole="button"
             accessibilityState={{disabled: Boolean(inactive), busy: Boolean(loading)}}
+            aria-disabled={Boolean(inactive)}
+            aria-busy={Boolean(loading)}
             disabled={inactive}
             onPress={onPress}
             style={({pressed}) => [
@@ -70,7 +71,7 @@ const iconButtonTones = {
     primary: {background: colors.primary, border: colors.primary, color: colors.primaryText},
     success: {background: colors.successSurface, border: colors.successSurface, color: colors.successText},
     info: {background: colors.infoSurface, border: colors.infoSurface, color: colors.infoText},
-    danger: {background: "transparent", border: "transparent", color: "#F87171"},
+    danger: {background: colors.dangerSurface, border: "transparent", color: colors.dangerText},
 };
 
 export function IconButton({icon, label, onPress, tone = "neutral", size = 44, disabled, style}: IconButtonProps) {
@@ -102,12 +103,13 @@ type FieldProps = TextInputProps & {
     inputRef?: React.Ref<React.ComponentRef<typeof TextInput>>;
 };
 
-export function Field({label, icon, hideLabel, inputRef, style, ...props}: FieldProps) {
+export function Field({label, icon, hideLabel, inputRef, style, onFocus, onBlur, ...props}: FieldProps) {
+    const [focused, setFocused] = useState(false);
     return (
         <View style={styles.field}>
             {hideLabel ? null : <Text style={styles.label}>{label}</Text>}
-            <View style={styles.inputBox}>
-                {icon ? <Icon name={icon} size={18} color={colors.textMuted}/> : null}
+            <View style={[styles.inputBox, focused && styles.inputFocused, props.editable === false && styles.inputDisabled]}>
+                {icon ? <Icon name={icon} size={18} color={focused ? colors.primary : colors.textMuted}/> : null}
                 <TextInput
                     ref={inputRef}
                     accessibilityLabel={label}
@@ -116,6 +118,8 @@ export function Field({label, icon, hideLabel, inputRef, style, ...props}: Field
                     autoCorrect={false}
                     style={[styles.input, style]}
                     {...props}
+                    onFocus={(event) => { setFocused(true); onFocus?.(event); }}
+                    onBlur={(event) => { setFocused(false); onBlur?.(event); }}
                 />
             </View>
         </View>
@@ -143,15 +147,18 @@ export function Banner({tone, title, description, icon, action}: BannerProps) {
     const palette = bannerPalette[tone];
     return (
         <View accessibilityRole="alert" style={[styles.banner, {backgroundColor: palette.background, borderColor: palette.border}]}>
-            <Icon name={icon || palette.icon} size={20} color={palette.iconColor} strokeWidth={2.4}/>
-            <View style={styles.bannerText}>
+            <View style={styles.bannerHeading}>
+                <Icon name={icon || palette.icon} size={20} color={palette.iconColor} strokeWidth={2.4}/>
+                <View style={styles.bannerText}>
                 <Text style={styles.bannerTitle}>{title}</Text>
                 {description ? <Text style={styles.bannerDescription}>{description}</Text> : null}
+                </View>
             </View>
             {action ? (
                 <Pressable accessibilityRole="button" onPress={action.onPress} hitSlop={8}
-                           style={({pressed}) => [styles.bannerAction, {backgroundColor: palette.border}, pressed && styles.pressed]}>
-                    <Text style={styles.bannerActionText}>{action.label}</Text>
+                           style={({pressed}) => [styles.bannerAction, pressed && styles.pressed]}>
+                    <Text style={[styles.bannerActionText, {color: palette.iconColor}]}>{action.label}</Text>
+                    <Icon name="chevronRight" size={16} color={palette.iconColor}/>
                 </Pressable>
             ) : null}
         </View>
@@ -199,13 +206,14 @@ export function Badge({value, style}: {value: string; style?: ViewStyle}) {
 
 type ChipProps = {
     label: string;
+    disabled?: boolean;
     selected?: boolean;
     onPress?: () => void;
     icon?: IconName;
     iconColor?: string;
 };
 
-export function Chip({label, selected, onPress, icon, iconColor}: ChipProps) {
+export function Chip({label, selected, onPress, icon, iconColor, disabled = false}: ChipProps) {
     const content = (
         <>
             {icon ? <Icon name={icon} size={15} color={selected ? colors.primaryText : iconColor || colors.textSecondary} strokeWidth={2.4}/> : null}
@@ -217,10 +225,13 @@ export function Chip({label, selected, onPress, icon, iconColor}: ChipProps) {
     }
     return (
         <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{selected: Boolean(selected)}}
+            accessibilityRole={selected === undefined ? "button" : "tab"}
+            accessibilityState={{disabled, ...(selected === undefined ? {} : {selected})}}
+            disabled={disabled}
+            aria-disabled={disabled}
+            aria-selected={selected}
             onPress={onPress}
-            style={({pressed}) => [styles.chip, selected && styles.chipSelected, pressed && styles.pressed]}
+            style={({pressed}) => [styles.chip, selected && styles.chipSelected, disabled && {opacity: 0.5}, pressed && styles.pressed]}
         >
             {content}
         </Pressable>
@@ -260,30 +271,20 @@ export function Card({children, style}: {children: React.ReactNode; style?: View
     return <View style={[styles.card, style]}>{children}</View>;
 }
 
-const NAV_ITEMS: {href: "/home" | "/scan-menu" | "/shipment-lookup" | "/history"; label: string; icon: IconName}[] = [
-    {href: "/home", label: "Start", icon: "home"},
-    {href: "/scan-menu", label: "Skanuj", icon: "scanLine"},
-    {href: "/shipment-lookup", label: "Szukaj", icon: "search"},
-    {href: "/history", label: "Historia", icon: "history"},
+const NAV_ITEMS: {href: "/home" | "/my-route" | "/scan-menu" | "/my-incidents" | "/more"; label: string; icon: IconName}[] = [
+    {href: "/home", label: "Dzisiaj", icon: "home"},
+    {href: "/my-route", label: "Trasa", icon: "navigate"},
+    {href: "/scan-menu", label: "Skanuj", icon: "scan"},
+    {href: "/my-incidents", label: "Sprawy", icon: "message"},
+    {href: "/more", label: "Więcej", icon: "grid"},
 ];
 
-export function BottomNav({badges}: {badges?: Partial<Record<string, number>>}) {
+export function BottomNav({badges, activeRoute, onSelect}: {badges?: Partial<Record<string, number>>; activeRoute: string; onSelect: (route: string) => void}) {
     const insets = useSafeAreaInsets();
-    const pathname = usePathname();
-    const open = (href: (typeof NAV_ITEMS)[number]["href"]) => {
-        if (href === pathname) {
-            return;
-        }
-        if (href === "/home") {
-            router.dismissTo("/home");
-        } else {
-            router.navigate(href);
-        }
-    };
     return (
-        <View style={[styles.nav, {marginBottom: Math.max(insets.bottom, spacing.md)}]} accessibilityRole="tablist">
+        <View style={[styles.nav, {paddingBottom: Math.max(insets.bottom, spacing.sm)}]} accessibilityRole="tablist">
             {NAV_ITEMS.map((item) => {
-                const active = pathname === item.href;
+                const active = activeRoute === item.href.slice(1);
                 const count = badges?.[item.href] || 0;
                 return (
                     <Pressable
@@ -291,11 +292,12 @@ export function BottomNav({badges}: {badges?: Partial<Record<string, number>>}) 
                         accessibilityRole="tab"
                         accessibilityLabel={count ? `${item.label}, ${count}` : item.label}
                         accessibilityState={{selected: active}}
-                        onPress={() => open(item.href)}
+                        aria-selected={active}
+                        onPress={() => onSelect(item.href.slice(1))}
                         style={({pressed}) => [styles.navItem, active && styles.navItemActive, pressed && styles.pressed]}
                     >
-                        <View>
-                            <Icon name={item.icon} size={22} color={active ? colors.primary : colors.textMuted}/>
+                        <View style={[styles.navIcon, active && styles.navIconActive, item.href === "/scan-menu" && styles.navScan]}>
+                            <Icon name={item.icon} size={22} color={item.href === "/scan-menu" ? colors.accentText : active ? colors.primary : colors.textMuted}/>
                             {count ? <Badge value={String(count)} style={styles.navBadge}/> : null}
                         </View>
                         <Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text>
@@ -306,9 +308,45 @@ export function BottomNav({badges}: {badges?: Partial<Record<string, number>>}) 
     );
 }
 
+export function ScreenHeading({eyebrow, title, subtitle, action}: {eyebrow?: string; title: string; subtitle?: string; action?: React.ReactNode}) {
+    const insets = useSafeAreaInsets();
+    return <View style={[styles.screenHeading, {paddingTop: insets.top + spacing.sm}]}>
+        <View style={styles.screenHeadingText}>
+            {eyebrow ? <Text style={styles.eyebrow}>{eyebrow}</Text> : null}
+            <Text accessibilityRole="header" style={styles.screenTitle}>{title}</Text>
+            {subtitle ? <Text style={styles.screenSubtitle}>{subtitle}</Text> : null}
+        </View>
+        {action}
+    </View>;
+}
+
+export function Disclosure({title, hint, children, defaultOpen = false}: {title: string; hint?: string; children: React.ReactNode; defaultOpen?: boolean}) {
+    const [openOverride, setOpenOverride] = useState<boolean | null>(null);
+    const open = openOverride ?? defaultOpen;
+    return <View style={styles.disclosure}>
+        <Pressable accessibilityRole="button" accessibilityState={{expanded: open}} aria-expanded={open} onPress={() => setOpenOverride(!open)} style={styles.disclosureToggle}>
+            <View style={styles.screenHeadingText}>
+                <Text style={styles.disclosureTitle}>{title}</Text>
+                {hint ? <Text style={styles.disclosureHint}>{hint}</Text> : null}
+            </View>
+            <Icon name={open ? "chevronUp" : "chevronDown"} size={18} color={colors.textMuted}/>
+        </Pressable>
+        {open ? <View style={styles.disclosureContent}>{children}</View> : null}
+    </View>;
+}
+
+export function SegmentedControl<T extends string>({value, options, onChange}: {value: T; options: readonly {value: T; label: string}[]; onChange: (value: T) => void}) {
+    return <View style={styles.segments} accessibilityRole="tablist">{options.map((option) => <Pressable key={option.value} accessibilityRole="tab"
+        accessibilityState={{selected: option.value === value}} aria-selected={option.value === value} onPress={() => onChange(option.value)}
+        style={[styles.segment, option.value === value && styles.segmentActive]}>
+        <Text style={[styles.segmentText, option.value === value && styles.segmentTextActive]}>{option.label}</Text>
+    </Pressable>)}</View>;
+}
+
 const styles = StyleSheet.create({
     button: {
-        minHeight: 48,
+        minHeight: 52,
+        paddingVertical: spacing.md,
         borderRadius: radius.md,
         paddingHorizontal: spacing.lg,
         flexDirection: "row",
@@ -319,17 +357,17 @@ const styles = StyleSheet.create({
         borderColor: "transparent",
     },
     primary: {backgroundColor: colors.primary},
-    secondary: {backgroundColor: colors.surfaceRaised, borderColor: colors.border},
+    secondary: {backgroundColor: colors.surface, borderColor: colors.border},
     danger: {backgroundColor: colors.dangerSurface, borderColor: colors.danger},
     ghost: {backgroundColor: "transparent"},
     large: {minHeight: 58, borderRadius: radius.lg},
     disabled: {opacity: 0.45},
     pressed: {opacity: 0.82, transform: [{scale: 0.985}]},
-    buttonText: {fontSize: 16, fontWeight: "700"},
-    largeText: {fontSize: 17, fontWeight: "800"},
+    buttonText: {fontSize: 15, lineHeight: 21, fontWeight: "700", textAlign: "center", flexShrink: 1},
+    largeText: {fontSize: 17, fontWeight: "700"},
     iconButton: {borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center"},
-    field: {gap: spacing.xs},
-    label: {...typography.overline},
+    field: {gap: spacing.sm},
+    label: {color: colors.textSecondary, fontSize: 13, fontWeight: "600"},
     inputBox: {
         minHeight: 50,
         flexDirection: "row",
@@ -341,15 +379,18 @@ const styles = StyleSheet.create({
         backgroundColor: colors.surface,
         paddingHorizontal: spacing.md,
     },
-    input: {flex: 1, minHeight: 48, color: colors.text, fontSize: 16},
-    banner: {flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radius.lg, borderWidth: 1, padding: spacing.md},
-    bannerText: {flex: 1, gap: 2},
+    inputFocused: {borderColor: colors.primary, boxShadow: "0 0 0 3px rgba(32, 56, 42, 0.12)"},
+    inputDisabled: {backgroundColor: colors.surfaceRaised},
+    input: {outlineStyle: "solid", outlineWidth: 0, flex: 1, minWidth: 0, minHeight: 50, color: colors.text, fontSize: 16},
+    banner: {gap: spacing.xs, borderRadius: radius.lg, borderLeftWidth: 3, padding: spacing.lg},
+    bannerHeading: {flexDirection: "row", alignItems: "flex-start", gap: spacing.md},
+    bannerText: {flex: 1, gap: 4},
     bannerTitle: {color: colors.text, fontSize: 15, fontWeight: "700"},
-    bannerDescription: {color: colors.text, fontSize: 13, opacity: 0.85},
-    bannerAction: {paddingHorizontal: spacing.md, paddingVertical: spacing.sm, borderRadius: radius.sm},
-    bannerActionText: {color: colors.primaryText, fontSize: 13, fontWeight: "800"},
+    bannerDescription: {color: colors.textSecondary, fontSize: 13, lineHeight: 20},
+    bannerAction: {flexDirection: "row", alignItems: "center", gap: spacing.xs, alignSelf: "flex-start", minHeight: 44, paddingHorizontal: spacing.md, marginLeft: spacing.lg, borderRadius: radius.sm},
+    bannerActionText: {fontSize: 13, fontWeight: "700", flexShrink: 1},
     tile: {
-        minHeight: 72,
+        minHeight: 84,
         flexDirection: "row",
         alignItems: "center",
         gap: spacing.md,
@@ -368,9 +409,9 @@ const styles = StyleSheet.create({
         justifyContent: "center",
         backgroundColor: colors.surfaceRaised,
     },
-    tileText: {flex: 1, gap: 2},
+    tileText: {flex: 1, gap: 4},
     tileTitle: {color: colors.text, fontSize: 16, fontWeight: "700"},
-    tileSubtitle: {color: colors.textMuted, fontSize: 13},
+    tileSubtitle: {color: colors.textMuted, fontSize: 13, lineHeight: 19},
     badge: {
         minWidth: 22,
         height: 22,
@@ -385,7 +426,8 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         alignItems: "center",
         gap: 6,
-        minHeight: 38,
+        minHeight: 44,
+        paddingVertical: spacing.sm,
         paddingHorizontal: 14,
         borderRadius: radius.pill,
         borderWidth: 1,
@@ -393,13 +435,14 @@ const styles = StyleSheet.create({
         backgroundColor: colors.surface,
     },
     chipSelected: {backgroundColor: colors.primary, borderColor: colors.primary},
-    chipText: {color: colors.textSecondary, fontSize: 14, fontWeight: "600"},
+    chipText: {color: colors.textSecondary, fontSize: 13, fontWeight: "600", flexShrink: 1},
     chipTextSelected: {color: colors.primaryText, fontWeight: "800"},
     pill: {flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radius.pill, alignSelf: "flex-start"},
     pillDot: {width: 7, height: 7, borderRadius: 4},
-    pillText: {fontSize: 12, fontWeight: "700"},
-    sectionLabelRow: {flexDirection: "row", alignItems: "center", justifyContent: "space-between"},
+    pillText: {fontSize: 12, fontWeight: "600", flexShrink: 1},
+    sectionLabelRow: {flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.sm, marginTop: spacing.xs},
     card: {
+        boxShadow: shadows.card,
         backgroundColor: colors.surface,
         borderRadius: radius.lg,
         borderWidth: 1,
@@ -407,19 +450,28 @@ const styles = StyleSheet.create({
         padding: spacing.lg,
         gap: spacing.md,
     },
-    nav: {
-        marginHorizontal: spacing.md,
-        padding: spacing.sm,
-        flexDirection: "row",
-        gap: spacing.xs,
-        borderRadius: radius.xl,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: colors.surface,
-    },
-    navItem: {flex: 1, alignItems: "center", gap: 4, paddingVertical: spacing.sm, borderRadius: radius.lg},
-    navItemActive: {backgroundColor: colors.surfaceRaised},
-    navLabel: {color: colors.textMuted, fontSize: 11, fontWeight: "600"},
+    screenHeading: {flexDirection: "row", alignItems: "center", gap: spacing.md, marginBottom: spacing.sm},
+    screenHeadingText: {flex: 1, gap: 5},
+    eyebrow: {color: colors.textMuted, fontSize: 11, fontWeight: "700", letterSpacing: 1.5, textTransform: "uppercase"},
+    screenTitle: {color: colors.text, fontSize: 30, lineHeight: 36, fontWeight: "700", letterSpacing: -1},
+    screenSubtitle: {color: colors.textMuted, fontSize: 14, lineHeight: 20},
+    disclosure: {borderBottomWidth: 1, borderBottomColor: colors.border},
+    disclosureToggle: {minHeight: 52, flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm},
+    disclosureTitle: {color: colors.textSecondary, fontSize: 14, fontWeight: "600"},
+    disclosureHint: {color: colors.textMuted, fontSize: 12, lineHeight: 18},
+    disclosureContent: {gap: spacing.md, paddingBottom: spacing.lg},
+    segments: {flexDirection: "row", padding: 4, borderRadius: radius.md, backgroundColor: colors.surfaceRaised},
+    segment: {flex: 1, minHeight: 42, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.sm, paddingVertical: spacing.sm, borderRadius: radius.sm},
+    segmentActive: {backgroundColor: colors.surface, boxShadow: shadows.card},
+    segmentText: {color: colors.textMuted, fontSize: 13, fontWeight: "600", textAlign: "center", flexShrink: 1},
+    segmentTextActive: {color: colors.text, fontWeight: "700"},
+    nav: {paddingHorizontal: spacing.sm, paddingTop: 6, flexDirection: "row", borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface},
+    navItem: {flex: 1, minHeight: 64, alignItems: "center", justifyContent: "center", gap: 2},
+    navItemActive: {},
+    navIcon: {height: 34, minWidth: 48, borderRadius: radius.md, alignItems: "center", justifyContent: "center"},
+    navIconActive: {backgroundColor: colors.surfaceHighlight},
+    navScan: {backgroundColor: colors.accent},
+    navLabel: {color: colors.textMuted, fontSize: 10, fontWeight: "600"},
     navLabelActive: {color: colors.primary, fontWeight: "800"},
     navBadge: {position: "absolute", top: -6, right: -12, minWidth: 18, height: 18, paddingHorizontal: 4},
 });

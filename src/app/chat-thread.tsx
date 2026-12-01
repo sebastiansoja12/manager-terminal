@@ -35,7 +35,7 @@ function MessageBubble({message, onRetry}: {message: ChatMessage; onRetry: (mess
                 message.outgoing ? styles.bubbleOutgoing : styles.bubbleIncoming,
                 failed && styles.bubbleFailed,
             ]}>
-                <Text selectable style={[styles.body, message.outgoing && styles.bodyOutgoing]}>{message.body}</Text>
+                <Text selectable style={[styles.body, message.outgoing && styles.bodyOutgoing, failed && styles.bodyFailed]}>{message.body}</Text>
                 <Text style={[styles.meta, message.outgoing && styles.metaOutgoing, failed && styles.metaFailed]}>{meta}</Text>
             </View>
         </Pressable>
@@ -220,8 +220,9 @@ const styles = StyleSheet.create({
     bubbleFailed: {backgroundColor: colors.dangerSurface, borderWidth: 1, borderColor: colors.danger},
     body: {color: colors.text, fontSize: 16, lineHeight: 22},
     bodyOutgoing: {color: colors.primaryText},
+    bodyFailed: {color: colors.dangerText},
     meta: {color: colors.textMuted, fontSize: 11, alignSelf: "flex-end"},
-    metaOutgoing: {color: colors.primaryText, opacity: 0.7},
+    metaOutgoing: {color: colors.primaryText, opacity: 0.9},
     metaFailed: {color: colors.dangerText, opacity: 1},
     empty: {color: colors.textMuted, fontSize: 14, textAlign: "center", marginTop: spacing.xl},
     flipped: {transform: [{scaleY: -1}]},

@@ -1,13 +1,18 @@
-import {router} from "expo-router";
-import React, {useMemo, useState} from "react";
+import {router, useFocusEffect, useLocalSearchParams} from "expo-router";
+import React, {useCallback, useMemo, useState} from "react";
 import {Alert, Platform, ScrollView, StyleSheet, Text, View} from "react-native";
-import {useTerminal} from "../state/TerminalContext";
-import {historyStatus, HistoryStatus, OutboxEntry} from "../terminal/outbox";
+import {HISTORY_LIMIT, useTerminal} from "../state/TerminalContext";
+import {filterLocalOperations, historyStatus, HistoryStatus, localHistorySearchText, OutboxEntry, outboxOptionRows, outboxReport} from "../terminal/outbox";
+import type {LocalHistorySearch} from "../terminal/outbox";
 import {modeIsDeliveryProcess, modeIsPallet} from "../terminal/soap";
 import type {HistoryEntry} from "../terminal/types";
-import {Banner, BottomNav, Button, Card, Chip, Pill, PillTone, SectionLabel} from "../ui/components";
+import {Banner, Button, Card, Chip, Disclosure, Field, IconButton, SegmentedControl, Pill, PillTone, SectionLabel} from "../ui/components";
+import {BarcodeCamera} from "../ui/BarcodeCamera";
+import {ReportButton} from "../ui/ReportButton";
+import {SignaturePreview} from "../ui/SignaturePreview";
+import {formatDateTime} from "../terminal/shipmentLookup";
 import {Icon, IconName} from "../ui/Icon";
-import {colors, modeLabel, radius, spacing, typography} from "../ui/theme";
+import {colors, MODES, modeMeta, modeLabel, radius, spacing, typography} from "../ui/theme";
 
 type Filter = "all" | "errors" | "queued";
 
@@ -63,8 +68,15 @@ function RowIcon({tone, icon}: {tone: PillTone; icon: IconName}) {
     );
 }
 
-function OutboxCard({entry}: {entry: OutboxEntry}) {
-    const {retryOutbox, restoreOutboxEntry, discardOutboxEntry, retrying} = useTerminal();
+function OutboxCard({entry, query}: {entry: OutboxEntry; query: string}) {
+    const {retryOutbox, restoreOutboxEntry, discardOutboxEntry, retrying, pending} = useTerminal();
+    const [expanded, setExpanded] = useState(false);
+    const [optionsExpanded, setOptionsExpanded] = useState(false);
+    const [actionError, setActionError] = useState<string | null>(null);
+    const pendingCount = Object.values(pending).reduce((sum, items) => sum + items.length, 0);
+    const matching = query.trim() ? entry.items.filter((item) => item.code.toUpperCase().includes(query.trim().toUpperCase())) : [];
+    const shown = expanded ? entry.items : (matching.length ? matching : entry.items).slice(0, 3);
+    const optionRows = outboxOptionRows(entry);
     return (
         <Card style={styles.entryCard}>
             <View style={styles.entryHeader}>
@@ -78,26 +90,42 @@ function OutboxCard({entry}: {entry: OutboxEntry}) {
                 <Pill tone={entry.blocked ? "danger" : "warning"} label={entry.blocked ? "Wymaga uwagi" : "Oczekuje"}/>
             </View>
             {entry.lastError ? <Text style={entry.blocked ? styles.failure : styles.meta}>{entry.lastError}</Text> : null}
+            {entry.lastAttemptAt ? <Text style={styles.meta}>Ostatnia próba: {formatDateTime(entry.lastAttemptAt)}</Text> : null}
+            {optionRows.length ? <Button label={optionsExpanded ? "Ukryj opcje wysyłki" : "Pokaż oryginalne opcje wysyłki"} variant="ghost"
+                onPress={() => setOptionsExpanded((value) => !value)}/> : null}
+            {optionsExpanded ? <View style={styles.group}>
+                <Text style={styles.meta}>Dane zapisane wraz z tą wysyłką. Zmiana pól w skanerze ich nie zastępuje.</Text>
+                {optionRows.map((row) => <Text selectable key={row.label} style={styles.meta}>{row.label}: {row.value}</Text>)}
+                {entry.mode === "HANDOVER" && entry.options.signature ? <SignaturePreview signature={entry.options.signature}/> : null}
+            </View> : null}
+            {shown.map((item, index) => <Text selectable key={`${item.code}.${index}`} style={styles.meta}>{item.code}</Text>)}
+            {entry.items.length > shown.length || expanded ? <Button label={expanded ? "Zwiń kody" : `Pokaż wszystkie kody (${entry.items.length})`} variant="ghost" onPress={() => setExpanded((value) => !value)}/> : null}
+            <Text style={styles.meta}>Akcje dotyczą całej wysyłki, również kodów ukrytych przez wyszukiwanie.</Text>
+            {actionError ? <Banner tone="warning" title="Nie zmieniono kolejki" description={actionError}/> : null}
             <View style={styles.entryActions}>
                 <Button label="Ponów" icon="refresh" variant="secondary" loading={retrying} style={styles.flex}
                         onPress={() => retryOutbox(entry.id)}/>
-                <Button label="Na listę" icon="list" variant="secondary" style={styles.flex}
-                        onPress={() => {
-                            restoreOutboxEntry(entry.id);
-                            router.push({pathname: "/scanner", params: {mode: entry.mode}});
-                        }}/>
-                <Button label="Usuń" variant="ghost"
+                <Button label="Na listę" icon="list" variant="secondary" style={styles.flex} disabled={retrying || pendingCount > 0}
+                        onPress={() => confirm("Przywrócić wysyłkę do skanera?", "Przywrócimy wszystkie kody i oryginalne opcje tej wysyłki. Bieżące pola opcji zostaną zastąpione.", "Przywróć", () => {
+                            if (restoreOutboxEntry(entry.id)) { router.push({pathname: "/scanner", params: {mode: entry.mode}}); }
+                            else { setActionError("Trwa wysyłanie lub masz już skany na listach. Dokończ je przed przywróceniem tej wysyłki."); }
+                        })}/>
+                <Button label="Usuń" variant="ghost" disabled={retrying}
                         onPress={() => confirm("Usunąć wysyłkę z kolejki?", `${entry.items.length} szt. nie trafi do managera.`, "Usuń",
-                            () => discardOutboxEntry(entry.id))}/>
+                            () => { if (!discardOutboxEntry(entry.id)) { setActionError("Trwa wysyłanie kolejki. Zaczekaj na wynik."); } })}/>
             </View>
+            {pendingCount > 0 ? <Text style={styles.meta}>Aby przywrócić tę wysyłkę, najpierw dokończ skany na wszystkich listach.</Text> : null}
         </Card>
     );
 }
 
-function HistoryCard({entry}: {entry: HistoryEntry}) {
+function HistoryCard({entry, query}: {entry: HistoryEntry; query: string}) {
     const status = historyStatus(entry);
     const meta = STATUS_META[status];
     const failed = entry.details.filter((detail) => !detail.success);
+    const [expanded, setExpanded] = useState(false);
+    const search = localHistorySearchText(query.trim());
+    const shown = expanded ? entry.details : search ? entry.details.filter((detail) => [detail.code, detail.message, detail.newTrackingNumber].some((value) => value && localHistorySearchText(value).includes(search))) : failed;
     return (
         <Card style={styles.entryCard}>
             <View style={styles.entryHeader}>
@@ -109,16 +137,24 @@ function HistoryCard({entry}: {entry: HistoryEntry}) {
                 <Pill tone={meta.tone} label={meta.label}/>
             </View>
             {entry.summary ? <Text style={styles.meta}>{entry.summary}</Text> : null}
-            {failed.map((detail, index) => (
+            {modeIsPallet(entry.mode) && entry.palletCode ? <Button label="Sprawdź paletę" icon="pallet" variant="secondary"
+                onPress={() => router.push({pathname: "/pallet-lookup", params: {code: entry.palletCode!}})}/> : null}
+            {entry.processId ? <Button label="Proces w managerze" icon="history" variant="secondary" onPress={() => router.push({pathname: "/process", params: {processId: entry.processId!}})}/> : null}
+            {entry.details.length ? <Button label={expanded ? "Zwiń wyniki" : `Pokaż wszystkie wyniki (${entry.details.length})`} variant="ghost" onPress={() => setExpanded((value) => !value)}/>
+                : <Text style={styles.meta}>Ten wynik nie zawiera listy kodów. Szczegóły mogą być dostępne w procesie w managerze.</Text>}
+            {shown.map((detail, index) => (
                 <View key={`${detail.code}-${index}`} style={styles.failedRow}>
                     <View style={styles.flex}>
-                        <Text style={styles.failedCode} selectable>{detail.code || "—"}</Text>
-                        <Text style={styles.meta}>{detail.message || "błąd"}</Text>
+                        <Text style={[styles.failedCode, detail.success && {color: colors.successText}]} selectable>{detail.code || "—"}</Text>
+                        <Text style={styles.meta}>{detail.message || (detail.success ? "OK" : "błąd")}</Text>
+                        {detail.newTrackingNumber ? <Text selectable style={styles.meta}>Nowy numer: {detail.newTrackingNumber}</Text> : null}
                     </View>
-                    {!modeIsPallet(entry.mode) && !modeIsDeliveryProcess(entry.mode) && detail.code ? (
+                    {!modeIsDeliveryProcess(entry.mode) && detail.code ? (
                         <Button label="Sprawdź" variant="secondary" style={styles.smallButton}
                                 onPress={() => router.push({pathname: "/shipment-lookup", params: {code: detail.code}})}/>
                     ) : null}
+                    {detail.newTrackingNumber ? <Button label="Nowa paczka" variant="secondary" style={styles.smallButton}
+                        onPress={() => router.push({pathname: "/shipment-lookup", params: {code: detail.newTrackingNumber!}})}/> : null}
                 </View>
             ))}
         </Card>
@@ -126,13 +162,20 @@ function HistoryCard({entry}: {entry: HistoryEntry}) {
 }
 
 export default function HistoryScreen() {
-    const {history, outbox, clearHistory, retryOutbox, retrying, connection} = useTerminal();
-    const [filter, setFilter] = useState<Filter>(outbox.some((entry) => entry.blocked) ? "queued" : "all");
+    const {history, outbox, clearHistory, retryOutbox, retrying, connection, outboxPaused, outboxPauseSaveError, setOutboxPaused} = useTerminal();
+    const {code: initialCode, queued} = useLocalSearchParams<{code?: string; queued?: string}>();
+    const [filter, setFilter] = useState<Filter>(queued === "1" || outbox.some((entry) => entry.blocked) ? "queued" : "all");
+    const [query, setQuery] = useState(typeof initialCode === "string" ? initialCode : "");
+    const [mode, setMode] = useState<LocalHistorySearch["mode"]>("ALL");
+    const [period, setPeriod] = useState<LocalHistorySearch["period"]>("ALL");
+    const [camera, setCamera] = useState(false);
+    useFocusEffect(useCallback(() => () => setCamera(false), []));
+    const results = useMemo(() => filterLocalOperations(history, outbox, {query, mode, period}), [history, outbox, query, mode, period]);
     const errorCount = history.filter((entry) => historyStatus(entry) !== "ok").length;
     const retryable = outbox.filter((entry) => !entry.blocked);
 
     const groups = useMemo(() => {
-        const visible = filter === "errors" ? history.filter((entry) => historyStatus(entry) !== "ok") : history;
+        const visible = filter === "errors" ? results.history.filter((entry) => historyStatus(entry) !== "ok") : results.history;
         const result: {label: string; entries: HistoryEntry[]}[] = [];
         for (const entry of visible) {
             const label = dayLabel(entry.sentAt);
@@ -144,42 +187,67 @@ export default function HistoryScreen() {
             }
         }
         return result;
-    }, [history, filter]);
+    }, [results.history, filter]);
 
-    const showOutbox = filter !== "errors" && outbox.length > 0;
+    const showOutbox = filter !== "errors" && results.outbox.length > 0;
     const showHistory = filter !== "queued";
-    const nothing = (!showOutbox || !outbox.length) && (!showHistory || !groups.length);
+    const nothing = (!showOutbox || !results.outbox.length) && (!showHistory || !groups.length);
 
     return (
         <View style={styles.root}>
-            <ScrollView contentContainerStyle={styles.content}>
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+                <View style={styles.searchRow}><View style={styles.searchInput}><Field label="Szukaj w historii i kolejce" hideLabel icon="search" placeholder="Numer kodu, proces lub komunikat" value={query} onChangeText={setQuery}/></View>
+                <IconButton icon={camera ? "close" : "camera"} label={camera ? "Zamknij aparat" : "Skanuj kod do wyszukania"} size={50} onPress={() => setCamera((value) => !value)}/></View>
+                {camera ? <BarcodeCamera height={160} onScan={(code) => { setQuery(code.trim()); setCamera(false); }}/> : null}
+                <Disclosure title="Filtry historii" hint={`${mode === "ALL" ? "Wszystkie tryby" : modeMeta(mode).label} · ${period === "ALL" ? "Cały okres" : period === "TODAY" ? "Dziś" : "7 dni"}`}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}>
+                    <Chip label="Wszystkie tryby" selected={mode === "ALL"} onPress={() => setMode("ALL")}/>
+                    {MODES.map((entry) => <Chip key={entry.mode} label={entry.label} selected={mode === entry.mode} onPress={() => setMode(entry.mode)}/>)}
+                </ScrollView>
+                <View style={styles.filters}>
+                    <Chip label="Cały okres" selected={period === "ALL"} onPress={() => setPeriod("ALL")}/>
+                    <Chip label="Dziś" selected={period === "TODAY"} onPress={() => setPeriod("TODAY")}/>
+                    <Chip label="7 dni" selected={period === "WEEK"} onPress={() => setPeriod("WEEK")}/>
+                    {query || mode !== "ALL" || period !== "ALL" ? <Button label="Wyczyść filtry" variant="ghost" onPress={() => { setQuery(""); setMode("ALL"); setPeriod("ALL"); }}/>: null}
+                </View>
+                </Disclosure>
+                <Text style={styles.meta}>Lokalna historia: maksymalnie {HISTORY_LIMIT} ostatnich operacji tego terminala. Wyszukiwanie kolejki obejmuje pełne wysyłki.</Text>
+                <Disclosure title="Ustawienia kolejki" hint={outboxPaused ? "Automatyczne ponawianie wstrzymane" : "Automatyczne ponawianie włączone"} defaultOpen={outboxPauseSaveError}>
+                    <Pill tone={outboxPaused ? "warning" : "success"} label={outboxPaused ? "Wstrzymane" : "Włączone"}/>
+                    <Text style={styles.meta}>Ustawienie dotyczy całej kolejki tego terminala. Trwająca próba może się zakończyć. Ręczne „Ponów” działa również podczas pauzy.</Text>
+                    <Button label={outboxPaused ? "Wznów automatyczne ponawianie" : "Wstrzymaj automatyczne ponawianie"} variant="secondary"
+                        onPress={() => setOutboxPaused(!outboxPaused)}/>
+                    {outboxPauseSaveError ? <Banner tone="warning" title="Nie potwierdzono ustawienia w pamięci urządzenia"
+                        description="Bieżący stan jest pokazany powyżej. Ponów zapis, aby zachować go po restarcie aplikacji."
+                        action={{label: "Ponów zapis ustawienia", onPress: () => setOutboxPaused(outboxPaused)}}/> : null}
+                </Disclosure>
                 {retryable.length ? (
                     <Banner
                         tone="warning"
                         icon="wifiOff"
                         title={`${retryable.length} ${retryable.length === 1 ? "wysyłka czeka" : "wysyłki czekają"} na sieć`}
-                        description={connection === "offline" ? "Wyślą się same po odzyskaniu połączenia." : "Wysyłamy automatycznie co 30 s."}
+                        description={outboxPaused ? "Automatyczne ponawianie jest wstrzymane. Możesz ponowić wysyłkę ręcznie."
+                            : connection === "offline" ? "Wyślą się same po odzyskaniu połączenia." : "Wysyłamy automatycznie co 30 s."}
                         action={retrying ? null : {label: "Ponów", onPress: () => retryOutbox()}}
                     />
                 ) : null}
 
-                <View style={styles.filters} accessibilityRole="tablist">
-                    <Chip label="Wszystkie" selected={filter === "all"} onPress={() => setFilter("all")}/>
-                    <Chip label={errorCount ? `Błędy · ${errorCount}` : "Błędy"} selected={filter === "errors"} onPress={() => setFilter("errors")}/>
-                    <Chip label={outbox.length ? `Kolejka · ${outbox.length}` : "Kolejka"} selected={filter === "queued"} onPress={() => setFilter("queued")}/>
-                </View>
+                <SegmentedControl value={filter} onChange={setFilter} options={[{value: "all", label: "Wszystkie"}, {value: "errors", label: `Błędy (${errorCount})`}, {value: "queued", label: `Kolejka (${outbox.length})`}]}/>
+
 
                 {showOutbox ? (
                     <>
                         <SectionLabel>Kolejka offline</SectionLabel>
-                        {outbox.map((entry) => <OutboxCard key={entry.id} entry={entry}/>)}
+                        <ReportButton title="Kolejka niewysłanych operacji" filename="manager-kolejka.txt" disabled={retrying}
+                            message={outboxReport(results.outbox, {totalBatches: outbox.length, paused: outboxPaused})}/>
+                        {results.outbox.map((entry) => <OutboxCard key={entry.id} entry={entry} query={query}/>)}
                     </>
                 ) : null}
 
                 {showHistory ? groups.map((group) => (
                     <View key={group.label} style={styles.group}>
                         <SectionLabel>{group.label}</SectionLabel>
-                        {group.entries.map((entry) => <HistoryCard key={entry.id} entry={entry}/>)}
+                        {group.entries.map((entry) => <HistoryCard key={entry.id} entry={entry} query={query}/>)}
                     </View>
                 )) : null}
 
@@ -187,22 +255,22 @@ export default function HistoryScreen() {
                     <View style={styles.emptyBox}>
                         <Icon name="history" size={36} color={colors.textFaint}/>
                         <Text style={styles.emptyTitle}>
-                            {filter === "queued" ? "Kolejka jest pusta" : filter === "errors" ? "Brak błędów" : "Nic jeszcze nie wysłano"}
+                            {query || mode !== "ALL" || period !== "ALL" ? "Brak operacji pasujących do filtrów" : filter === "queued" ? "Kolejka jest pusta" : filter === "errors" ? "Brak błędów" : "Nic jeszcze nie wysłano"}
                         </Text>
                     </View>
                 ) : null}
 
                 {history.length && showHistory ? (
-                    <Button label="Wyczyść historię" icon="trash" variant="ghost"
-                            onPress={() => confirm("Wyczyścić historię?", "Wyniki wysyłek znikną z tego telefonu.", "Wyczyść", clearHistory)}/>
+                    <Button label="Wyczyść całą historię" icon="trash" variant="ghost"
+                            onPress={() => confirm("Wyczyścić całą historię?", `Usuniemy ${history.length} zapisanych operacji, także ukrytych przez obecne wyszukiwanie i filtry.`, "Wyczyść", clearHistory)}/>
                 ) : null}
             </ScrollView>
-            <BottomNav badges={{"/history": outbox.length}}/>
         </View>
     );
 }
 
 const styles = StyleSheet.create({
+    searchRow: {flexDirection: "row", alignItems: "center", gap: spacing.sm}, searchInput: {flex: 1},
     root: {flex: 1, backgroundColor: colors.background},
     content: {padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md, paddingBottom: spacing.xl},
     flex: {flex: 1},
