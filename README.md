@@ -11,13 +11,13 @@ przez endpoint SOAP `LogisticsOrchestrator` (`/ws`).
 | Odbiór    | `CollectRequest`                   | numer śledzenia        |
 | Paleta    | `PalletScanRequest`                | numer palety (1 szt.)  |
 | Rozładunek | `PalletUnloadRequest`             | numer palety (1 szt.), skan w oddziale docelowym palety |
-| Zwrot     | `TerminalRequest` / `RETURN`       | numer śledzenia + token zwrotu |
-| Odmowa    | `TerminalRequest` / `REJECT`       | numer śledzenia + powód |
-| Nieobecny | `TerminalRequest` / `MISS`         | numer śledzenia |
+| Zwrot     | `ReturnRequest`                    | numer śledzenia + token zwrotu |
+| Odmowa    | `RejectRequest`                    | numer śledzenia + powód |
+| Nieobecny | `MissedRequest`                    | numer śledzenia |
 | Doręczenie | `HandoverRequest`                 | numer śledzenia + imię i nazwisko odbiorcy, podpis na ekranie (SVG) |
 
 W zwrocie, odmowie i nieobecnym terminal wysyła `TrackingNumber`, a manager sam ustala `ShipmentID`
-(`LogisticsDispatchAdapter` → `ShipmentIdentificationPort`). Nieznany numer kończy się faultem SOAP dla całej wysyłki.
+(handler procesu w `TerminalEndpoint`). Nieznany numer kończy się faultem SOAP dla całej wysyłki.
 
 Doręczenie zamyka dostawę przesyłki. Podpis jest obowiązkowy, gdy kurier ma włączone „Wymagaj podpisu odbiorcy” w ustawieniach; po podpisie wymagane jest też imię i nazwisko odbiorcy.
 

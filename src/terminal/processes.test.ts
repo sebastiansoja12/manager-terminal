@@ -62,7 +62,7 @@ test("summarizes a single-parcel handover with recipient", () => {
     assert.equal(summary.parcels[0].message, "Doręczona odbiorcy");
 });
 
-test("shows the new tracking number after a rejection with redirection", () => {
+test("shows the new tracking number after a rejection with redirection from a legacy TerminalRequest log", () => {
     const summary = summarizeProcess(log(
         `<TerminalRequest xmlns="${NS}"><ProcessType>REJECT</ProcessType><DeliveryRejectRequest><DeliveryRejectDetails>`
         + `<DeliveryRejectDetail><TrackingNumber>FTM-3</TrackingNumber><RejectReason>Uszkodzona</RejectReason></DeliveryRejectDetail>`
@@ -271,4 +271,44 @@ test("translates out for delivery status errors", () => {
     assert.equal(humanMessage("Shipment cannot be sent out for delivery from status SENT"),
         "Nie można wydać do doręczenia przesyłki w statusie „Wysłana”");
     assert.equal(humanMessage("Shipment 7 is not in its destination department"), "Przesyłka nie jest w oddziale doręczającym");
+});
+
+test("summarizes a typed RejectRequest log with a redirected and a failed parcel", () => {
+    const summary = summarizeProcess(log(
+        `<RejectRequest xmlns="${NS}"><DeviceInformation><DeviceID>TL:1</DeviceID></DeviceInformation><DeliveryRejectDetails>`
+        + `<DeliveryRejectDetail><TrackingNumber>FTM-10</TrackingNumber><RejectReason>Uszkodzona</RejectReason></DeliveryRejectDetail>`
+        + `<DeliveryRejectDetail><TrackingNumber>FTM-11</TrackingNumber><RejectReason>Uszkodzona</RejectReason></DeliveryRejectDetail>`
+        + `</DeliveryRejectDetails></RejectRequest>`,
+        `<RejectResponse xmlns="${NS}"><ProcessId>p-2</ProcessId><Success>false</Success><ErrorMessage>Missing shipment</ErrorMessage><DeliveryRejectResponseDetails>`
+        + `<DeliveryRejectResponseDetail><TrackingNumber>FTM-10</TrackingNumber><NewTrackingNumber>FTM-10R</NewTrackingNumber><Success>true</Success></DeliveryRejectResponseDetail>`
+        + `<DeliveryRejectResponseDetail><TrackingNumber>FTM-11</TrackingNumber><Success>false</Success><ErrorMessage>Missing shipment</ErrorMessage></DeliveryRejectResponseDetail>`
+        + `</DeliveryRejectResponseDetails></RejectResponse>`,
+    ));
+    assert.equal(summary.subtitle, "Powód: Uszkodzona");
+    assert.deepEqual(summary.parcels.map((parcel) => [parcel.trackingNumber, parcel.success, parcel.newTrackingNumber]),
+        [["FTM-10", true, "FTM-10R"], ["FTM-11", false, null]]);
+    assert.notEqual(summary.outcome, "SUCCESS");
+});
+
+test("summarizes a typed ReturnRequest log", () => {
+    const summary = summarizeProcess(log(
+        `<ReturnRequest xmlns="${NS}"><DeviceInformation><DeviceID>TL:1</DeviceID></DeviceInformation><DeliveryReturnDetails>`
+        + `<DeliveryReturnDetail><TrackingNumber>FTM-12</TrackingNumber></DeliveryReturnDetail></DeliveryReturnDetails></ReturnRequest>`,
+        `<ReturnResponse xmlns="${NS}"><ProcessId>p-3</ProcessId><Success>true</Success><DeliveryReturnResponseDetails>`
+        + `<DeliveryReturnResponseDetail><TrackingNumber>FTM-12</TrackingNumber><NewTrackingNumber>FTM-12Z</NewTrackingNumber><UpdateStatus>OK</UpdateStatus></DeliveryReturnResponseDetail>`
+        + `</DeliveryReturnResponseDetails></ReturnResponse>`,
+    ));
+    assert.equal(summary.outcome, "SUCCESS");
+    assert.equal(summary.parcels[0].newTrackingNumber, "FTM-12Z");
+});
+
+test("summarizes a typed MissedRequest log", () => {
+    const summary = summarizeProcess(log(
+        `<MissedRequest xmlns="${NS}"><DeviceInformation><DeviceID>TL:1</DeviceID></DeviceInformation><DeliveryMissedDetails>`
+        + `<DeliveryMissedDetail><TrackingNumber>FTM-13</TrackingNumber></DeliveryMissedDetail></DeliveryMissedDetails></MissedRequest>`,
+        `<MissedResponse xmlns="${NS}"><ProcessId>p-4</ProcessId><Success>true</Success></MissedResponse>`,
+    ));
+    assert.equal(summary.title, "Nieobecny odbiorca");
+    assert.equal(summary.outcome, "SUCCESS");
+    assert.equal(summary.parcels[0].trackingNumber, "FTM-13");
 });

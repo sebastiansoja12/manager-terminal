@@ -1,5 +1,5 @@
 import {XMLParser} from "fast-xml-parser";
-import type {DeviceInformation, ResultDetail, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types";
+import type {DeviceInformation, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types";
 
 export const TERMINAL_NAMESPACE = "http://warehouse.com/logistics/terminal";
 const SOAP_ENVELOPE_NAMESPACE = "http://schemas.xmlsoap.org/soap/envelope/";
@@ -34,14 +34,13 @@ const envelope = (body: string) =>
     + `<soapenv:Body>${body}</soapenv:Body>`
     + `</soapenv:Envelope>`;
 
-const terminalRequest = (processType: string, device: DeviceInformation, content: string) =>
-    `<TerminalRequest xmlns="${TERMINAL_NAMESPACE}">`
-    + element("ProcessType", processType)
-    + deviceXml("Device", device)
+const processRequest = (name: string, device: DeviceInformation, content: string) =>
+    `<${name} xmlns="${TERMINAL_NAMESPACE}">`
+    + deviceXml("DeviceInformation", device)
     + content
-    + `</TerminalRequest>`;
+    + `</${name}>`;
 
-// Return, reject and missed delivery go through TerminalRequest; the manager resolves tracking numbers to shipments.
+// Return, reject and missed delivery carry delivery details; the manager resolves tracking numbers to shipments.
 export const modeIsDeliveryProcess = (mode: ScanMode) => mode === "RETURN" || mode === "REJECT" || mode === "MISS";
 
 export const modeIsPallet = (mode: ScanMode | null) => mode === "PALLET" || mode === "PALLET_UNLOAD";
@@ -55,6 +54,11 @@ export const buildEnvelope = (mode: ScanMode,
     const department = device.departmentCode;
     const supplier = options.supplierCode.trim();
     switch (mode) {
+        case "ACCEPT":
+            return envelope(processRequest("AcceptRequest", device,
+                `<AcceptDetails>`
+                + items.map((item) => `<AcceptDetail>${element("TrackingNumber", item.code)}</AcceptDetail>`).join("")
+                + `</AcceptDetails>`));
         case "COLLECT":
             return envelope(
                 `<CollectRequest xmlns="${TERMINAL_NAMESPACE}">`
@@ -94,8 +98,8 @@ export const buildEnvelope = (mode: ScanMode,
                 + element("PalletTrackingNumber", items[0]?.code)
                 + `</PalletUnloadRequest>`);
         case "REJECT":
-            return envelope(terminalRequest("REJECT", device,
-                `<DeliveryRejectRequest><DeliveryRejectDetails>`
+            return envelope(processRequest("RejectRequest", device,
+                `<DeliveryRejectDetails>`
                 + items.map((item) => `<DeliveryRejectDetail>`
                     + element("TrackingNumber", item.code)
                     + element("SupplierCode", supplier)
@@ -103,10 +107,10 @@ export const buildEnvelope = (mode: ScanMode,
                     + element("DepartmentCode", department)
                     + element("RejectReason", options.rejectReason.trim())
                     + `</DeliveryRejectDetail>`).join("")
-                + `</DeliveryRejectDetails></DeliveryRejectRequest>`));
+                + `</DeliveryRejectDetails>`));
         case "RETURN":
-            return envelope(terminalRequest("RETURN", device,
-                `<DeliveryReturnRequest><DeliveryReturnDetails>`
+            return envelope(processRequest("ReturnRequest", device,
+                `<DeliveryReturnDetails>`
                 + items.map((item) => `<DeliveryReturnDetail>`
                     + element("TrackingNumber", item.code)
                     + element("DeliveryStatus", "RETURN")
@@ -114,17 +118,17 @@ export const buildEnvelope = (mode: ScanMode,
                     + element("SupplierCode", supplier)
                     + element("ReturnToken", options.returnToken.trim())
                     + `</DeliveryReturnDetail>`).join("")
-                + `</DeliveryReturnDetails></DeliveryReturnRequest>`));
+                + `</DeliveryReturnDetails>`));
         case "MISS":
-            return envelope(terminalRequest("MISS", device,
-                `<DeliveryMissedRequest><DeliveryMissedDetails>`
+            return envelope(processRequest("MissedRequest", device,
+                `<DeliveryMissedDetails>`
                 + items.map((item) => `<DeliveryMissedDetail>`
                     + element("TrackingNumber", item.code)
                     + element("DeliveryStatus", "UNKNOWN")
                     + element("DepartmentCode", department)
                     + element("SupplierCode", supplier)
                     + `</DeliveryMissedDetail>`).join("")
-                + `</DeliveryMissedDetails></DeliveryMissedRequest>`));
+                + `</DeliveryMissedDetails>`));
     }
 };
 
@@ -175,12 +179,12 @@ export const findFaultMessage = (xml: string): string | null => {
 };
 
 export const PARCEL_RESPONSE_PREFIXES: Partial<Record<ScanMode, string>> = {
+    ACCEPT: "Accept",
     COLLECT: "Collect",
     HANDOVER: "Handover",
     OUT_FOR_DELIVERY: "OutForDelivery",
 };
 
-const allSucceeded = (details: ResultDetail[]) => details.length > 0 && details.every((detail) => detail.success);
 
 export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
     const faultMessage = findFaultMessage(xml);
@@ -236,27 +240,30 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
         };
     }
 
-    const response = node(body.TerminalResponse);
+    const responseName = mode === "REJECT" ? "RejectResponse" : mode === "RETURN" ? "ReturnResponse" : "MissedResponse";
+    const response = node(body[responseName]);
     if (!Object.keys(response).length) {
-        throw new TerminalFaultError("Brak TerminalResponse w odpowiedzi");
+        throw new TerminalFaultError(`Brak ${responseName} w odpowiedzi`);
     }
     const processId = text(response, "ProcessId");
+    const success = text(response, "Success") === "true";
 
     if (mode === "REJECT") {
-        const details = list(node(response.DeliveryRejectResponse), "DeliveryRejectResponseDetails", "DeliveryRejectResponseDetail")
+        const details = list(response, "DeliveryRejectResponseDetails", "DeliveryRejectResponseDetail")
             .map((detail) => {
                 const code = text(detail, "TrackingNumber") || "";
                 const returnedNumber = text(detail, "NewTrackingNumber");
                 const replacement = returnedNumber && returnedNumber !== code ? returnedNumber : null;
-                return {code, success: true,
-                    message: replacement ? `Nowa przesyłka ${replacement}` : text(detail, "DeliveryStatus"),
+                return {code, success: text(detail, "Success") !== "false",
+                    message: text(detail, "ErrorMessage")
+                        || (replacement ? `Nowa przesyłka ${replacement}` : text(detail, "DeliveryStatus")),
                     ...(replacement ? {newTrackingNumber: replacement} : {})};
             });
-        return {mode, processId, success: true, details, summary: null};
+        return {mode, processId, success, details, summary: null};
     }
 
     if (mode === "RETURN") {
-        const details = list(node(response.DeliveryReturnResponse), "DeliveryReturnResponseDetails", "DeliveryReturnResponseDetail")
+        const details = list(response, "DeliveryReturnResponseDetails", "DeliveryReturnResponseDetail")
             .map((detail) => {
                 const code = text(detail, "TrackingNumber") || "";
                 const returnedNumber = text(detail, "NewTrackingNumber");
@@ -266,8 +273,8 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
                         || text(detail, "UpdateStatus") || text(detail, "DeliveryStatus"),
                     ...(replacement ? {newTrackingNumber: replacement} : {})};
             });
-        return {mode, processId, success: details.length === 0 || allSucceeded(details), details, summary: null};
+        return {mode, processId, success, details, summary: null};
     }
 
-    return {mode, processId, success: true, details: [], summary: "Zgłoszenie przyjęte"};
+    return {mode, processId, success, details: [], summary: success ? "Zgłoszenie przyjęte" : text(response, "ErrorMessage")};
 };

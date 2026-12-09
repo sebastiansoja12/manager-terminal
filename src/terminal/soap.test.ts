@@ -26,9 +26,11 @@ test("collect envelope contains device and tracking numbers with escaped values"
     assert.match(xml, /<CollectDetail><TrackingNumber>FTM-1<\/TrackingNumber><\/CollectDetail><CollectDetail><TrackingNumber>FTM-2/);
 });
 
-test("reject envelope follows TerminalRequest element order from XSD", () => {
+test("reject envelope follows RejectRequest element order from XSD", () => {
     const xml = buildEnvelope("REJECT", device, [{code: "PL0000000001", scannedAt: ""}], options);
-    assert.match(xml, /<TerminalRequest[^>]*><ProcessType>REJECT<\/ProcessType><Device>/);
+    assert.match(xml, /<RejectRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
+    assert.match(xml, /<\/DeviceInformation><DeliveryRejectDetails><DeliveryRejectDetail>/);
+    assert.doesNotMatch(xml, /ProcessType|TerminalRequest/);
     assert.match(xml, /<DeliveryRejectDetail><TrackingNumber>PL0000000001<\/TrackingNumber><SupplierCode>SUP-01<\/SupplierCode><DeliveryStatus>REJECTED<\/DeliveryStatus><DepartmentCode>KT1<\/DepartmentCode><RejectReason>Uszkodzona<\/RejectReason>/);
 });
 
@@ -114,9 +116,9 @@ test("reports rejected pallet unload", () => {
 
 test("parses return response with error detail", () => {
     const result = parseEnvelope("RETURN", wrap(
-        `<TerminalResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-3</ProcessId><DeliveryReturnResponse><DeliveryReturnResponseDetails>`
+        `<ReturnResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-3</ProcessId><Success>false</Success><ErrorMessage>Not found</ErrorMessage><DeliveryReturnResponseDetails>`
         + `<DeliveryReturnResponseDetail><TrackingNumber>FTM-1</TrackingNumber><ErrorMessage>Not found</ErrorMessage></DeliveryReturnResponseDetail>`
-        + `</DeliveryReturnResponseDetails></DeliveryReturnResponse></TerminalResponse>`));
+        + `</DeliveryReturnResponseDetails></ReturnResponse>`));
     assert.equal(result.processId, "P-3");
     assert.equal(result.success, false);
     assert.equal(result.details[0].code, "FTM-1");
@@ -125,9 +127,9 @@ test("parses return response with error detail", () => {
 
 test("parses return response with the new return shipment", () => {
     const result = parseEnvelope("RETURN", wrap(
-        `<TerminalResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-4</ProcessId><DeliveryReturnResponse><DeliveryReturnResponseDetails>`
+        `<ReturnResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-4</ProcessId><Success>true</Success><DeliveryReturnResponseDetails>`
         + `<DeliveryReturnResponseDetail><TrackingNumber>FTM-1</TrackingNumber><NewTrackingNumber>FTM-RET-1</NewTrackingNumber><UpdateStatus>OK</UpdateStatus></DeliveryReturnResponseDetail>`
-        + `</DeliveryReturnResponseDetails></DeliveryReturnResponse></TerminalResponse>`));
+        + `</DeliveryReturnResponseDetails></ReturnResponse>`));
     assert.equal(result.success, true);
     assert.deepEqual(result.details, [{code: "FTM-1", success: true, message: "Przesyłka zwrotna FTM-RET-1", newTrackingNumber: "FTM-RET-1"}]);
 });
@@ -145,16 +147,18 @@ test("delivery processes send tracking numbers", () => {
     assert.equal(modeIsDeliveryProcess("MISS"), true);
     assert.equal(modeIsDeliveryProcess("COLLECT"), false);
     const missed = buildEnvelope("MISS", device, [{code: "PL0001", scannedAt: ""}], options);
+    assert.match(missed, /<MissedRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
     assert.match(missed, /<DeliveryMissedDetail><TrackingNumber>PL0001<\/TrackingNumber><DeliveryStatus>UNKNOWN<\/DeliveryStatus>/);
     assert.doesNotMatch(missed, /ShipmentID/);
     const returned = buildEnvelope("RETURN", device, [{code: "PL0002", scannedAt: ""}], options);
+    assert.match(returned, /<ReturnRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
     assert.match(returned, /<DeliveryReturnDetail><TrackingNumber>PL0002<\/TrackingNumber>/);
 });
 
 test("keeps replacement tracking numbers distinct from echoed originals", () => {
-    const response = (replacement: string) => wrap(`<TerminalResponse><DeliveryRejectResponse><DeliveryRejectResponseDetails>`
-        + `<DeliveryRejectResponseDetail><TrackingNumber>OLD-1</TrackingNumber><NewTrackingNumber>${replacement}</NewTrackingNumber><DeliveryStatus>RETURN</DeliveryStatus></DeliveryRejectResponseDetail>`
-        + `</DeliveryRejectResponseDetails></DeliveryRejectResponse></TerminalResponse>`);
+    const response = (replacement: string) => wrap(`<RejectResponse><ProcessId>P-5</ProcessId><Success>true</Success><DeliveryRejectResponseDetails>`
+        + `<DeliveryRejectResponseDetail><TrackingNumber>OLD-1</TrackingNumber><NewTrackingNumber>${replacement}</NewTrackingNumber><DeliveryStatus>RETURN</DeliveryStatus><Success>true</Success></DeliveryRejectResponseDetail>`
+        + `</DeliveryRejectResponseDetails></RejectResponse>`);
     assert.equal(parseEnvelope("REJECT", response("NEW-1")).details[0].newTrackingNumber, "NEW-1");
     const echoed = parseEnvelope("REJECT", response("OLD-1")).details[0];
     assert.equal(echoed.newTrackingNumber, undefined);
@@ -181,4 +185,36 @@ test("parses out for delivery response with rejected parcel", () => {
         {code: "FTM-1", success: true, message: null},
         {code: "FTM-2", success: false, message: "Shipment 7 is not assigned to the courier"},
     ]);
+});
+
+test("parses failed reject detail and process result", () => {
+    const result = parseEnvelope("REJECT", wrap(
+        `<RejectResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-7</ProcessId><Success>false</Success><ErrorMessage>Shipment not found</ErrorMessage>`
+        + `<DeliveryRejectResponseDetails><DeliveryRejectResponseDetail><TrackingNumber>FTM-9</TrackingNumber>`
+        + `<Success>false</Success><ErrorMessage>Shipment not found</ErrorMessage></DeliveryRejectResponseDetail></DeliveryRejectResponseDetails></RejectResponse>`));
+    assert.equal(result.processId, "P-7");
+    assert.equal(result.success, false);
+    assert.deepEqual(result.details, [{code: "FTM-9", success: false, message: "Shipment not found"}]);
+});
+
+test("parses missed response", () => {
+    const result = parseEnvelope("MISS", wrap(
+        `<MissedResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-8</ProcessId><Success>true</Success></MissedResponse>`));
+    assert.deepEqual(result, {mode: "MISS", processId: "P-8", success: true, details: [], summary: "Zgłoszenie przyjęte"});
+});
+
+test("accept envelope contains device and tracking numbers", () => {
+    const xml = buildEnvelope("ACCEPT", device, items, options);
+    assert.match(xml, /<AcceptRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
+    assert.match(xml, /<AcceptDetails><AcceptDetail><TrackingNumber>FTM-1<\/TrackingNumber><\/AcceptDetail><AcceptDetail><TrackingNumber>FTM-2/);
+});
+
+test("parses accept response per parcel", () => {
+    const result = parseEnvelope("ACCEPT", wrap(
+        `<ns2:AcceptResponse xmlns:ns2="http://warehouse.com/logistics/terminal"><ns2:ProcessId>P-3</ns2:ProcessId>`
+        + `<ns2:AcceptResponseDetails>`
+        + `<ns2:AcceptResponseDetail><ns2:TrackingNumber>FTM-1</ns2:TrackingNumber><ns2:Success>true</ns2:Success></ns2:AcceptResponseDetail>`
+        + `</ns2:AcceptResponseDetails></ns2:AcceptResponse>`));
+    assert.equal(result.processId, "P-3");
+    assert.deepEqual(result.details, [{code: "FTM-1", success: true, message: null}]);
 });

@@ -54,6 +54,7 @@ export const typography = {
 export type ModeMeta = {mode: ScanMode; label: string; hint: string; icon: IconName; color: string};
 
 export const MODES: ModeMeta[] = [
+    {mode: "ACCEPT", label: "Przyjęcie na oddział", hint: "Paczki przyjęte w magazynie — numery śledzenia", icon: "package", color: colors.info},
     {mode: "COLLECT", label: "Odbiór", hint: "Paczki odebrane od klienta — numery śledzenia", icon: "collect", color: colors.info},
     {mode: "OUT_FOR_DELIVERY", label: "Wydanie do doręczenia", hint: "Paczki zapakowane do auta — numery śledzenia", icon: "truck", color: colors.primary},
     {mode: "HANDOVER", label: "Doręczenie", hint: "Wydanie paczki odbiorcy — numery śledzenia, podpis odbiorcy", icon: "handover", color: colors.successText},

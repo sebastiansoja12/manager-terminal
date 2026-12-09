@@ -10,6 +10,7 @@ import {formatDateTime, normalizeTrackingNumber} from "../terminal/shipmentLooku
 import {BarcodeCamera} from "../ui/BarcodeCamera";
 import {Banner, Button, Card, Field, Pill, SectionLabel} from "../ui/components";
 import {colors, spacing} from "../ui/theme";
+import {roleAllowsMode} from "../terminal/roles";
 
 export default function PalletLookupScreen() {
     const {client, user, serverUrl} = useTerminal();
@@ -20,7 +21,7 @@ export default function PalletLookupScreen() {
 }
 function PalletWorkspace({client, initialCode}: {client: ManagerClient; initialCode?: string}) {
     const insets = useSafeAreaInsets();
-    const {addScan} = useTerminal();
+    const {addScan, user} = useTerminal();
     const [code, setCode] = useState(initialCode || "");
     const codeRef = useRef(initialCode || "");
     const [pallet, setPallet] = useState<PalletDetails | null>(null);
@@ -111,8 +112,8 @@ function PalletWorkspace({client, initialCode}: {client: ManagerClient; initialC
                         onPress={() => { void Linking.openURL(`tel:${pallet.carrier!.driverPhone}`).catch(() => setError("Nie udało się otworzyć telefonu")); }}/> : null}
                     <Button label="Kontroluj zawartość" icon="check" variant="secondary" disabled={loading}
                             onPress={() => router.push({pathname: "/pallet-check", params: {code: pallet.trackingNumber}})}/>
-                    <Button label="Załaduj w skanerze" icon="truck" disabled={loading || !pallet.loadable} onPress={() => scanAction("PALLET")}/>
-                    <Button label="Rozładuj w skanerze" icon="pallet" variant="secondary" disabled={loading} onPress={() => scanAction("PALLET_UNLOAD")}/>
+                    {roleAllowsMode(user?.role, "PALLET") ? <Button label="Załaduj w skanerze" icon="truck" disabled={loading || !pallet.loadable} onPress={() => scanAction("PALLET")}/> : null}
+                    {roleAllowsMode(user?.role, "PALLET_UNLOAD") ? <Button label="Rozładuj w skanerze" icon="pallet" variant="secondary" disabled={loading} onPress={() => scanAction("PALLET_UNLOAD")}/> : null}
                     <Text style={styles.hint}>Operację zatwierdzisz osobno w skanerze. Status i blokady sprawdzi manager.</Text>
                 </Card>
                 <SectionLabel>{`Paczki na palecie (${palletShipmentIds(pallet).length})`}</SectionLabel>

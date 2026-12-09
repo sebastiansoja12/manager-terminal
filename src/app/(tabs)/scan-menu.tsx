@@ -2,19 +2,33 @@ import {router} from "expo-router";
 import React from "react";
 import {Pressable, ScrollView, StyleSheet, Text, View} from "react-native";
 import {useTerminal} from "../../state/TerminalContext";
+import {isWarehouseRole, roleAllowsMode} from "../../terminal/roles";
 import type {ScanMode} from "../../terminal/types";
 import {Card, IconButton, ScreenHeading, SectionLabel, Tile} from "../../ui/components";
 import {Icon} from "../../ui/Icon";
 import {colors, modeMeta, radius, spacing} from "../../ui/theme";
 
-const PRIMARY_HINTS = {
+const PRIMARY_HINTS: Partial<Record<ScanMode, string>> = {
+    ACCEPT: "Przyjmij paczki na oddział",
     OUT_FOR_DELIVERY: "Zapakuj paczki do auta",
     HANDOVER: "Wydaj paczkę odbiorcy",
     COLLECT: "Odbierz paczkę od klienta",
-} as const;
+};
+
+const COURIER_PRIMARY_MODES: ScanMode[] = ["OUT_FOR_DELIVERY", "HANDOVER", "COLLECT"];
+
+const WAREHOUSE_PRIMARY_MODES: ScanMode[] = ["ACCEPT", "OUT_FOR_DELIVERY"];
+
+const FAILED_DELIVERY_MODES: ScanMode[] = ["MISS", "REJECT", "RETURN"];
+
+const PALLET_MODES: ScanMode[] = ["PALLET", "PALLET_UNLOAD"];
 
 export default function ScanMenuScreen() {
-    const {pending, lastMode} = useTerminal();
+    const {pending, lastMode, user} = useTerminal();
+    const allowed = (modes: ScanMode[]) => modes.filter((mode) => roleAllowsMode(user?.role, mode));
+    const primaryModes = allowed(isWarehouseRole(user?.role) ? WAREHOUSE_PRIMARY_MODES : COURIER_PRIMARY_MODES);
+    const failedDeliveryModes = allowed(FAILED_DELIVERY_MODES);
+    const palletModes = allowed(PALLET_MODES);
     const open = (mode: ScanMode) => router.push({pathname: "/scanner", params: {mode}});
     const renderMode = (mode: ScanMode) => {
         const entry = modeMeta(mode);
@@ -24,7 +38,7 @@ export default function ScanMenuScreen() {
     };
     return <ScrollView contentContainerStyle={styles.content}>
         <ScreenHeading eyebrow="Terminal" title="Skanuj paczki" subtitle="Wybierz, co rejestrujesz." action={<IconButton icon="history" label="Historia wysyłek" onPress={() => router.push("/history")}/>}/>
-        <View style={styles.primaryModes}>{(["OUT_FOR_DELIVERY", "HANDOVER", "COLLECT"] as const).map((mode) => {
+        <View style={styles.primaryModes}>{primaryModes.map((mode) => {
             const entry = modeMeta(mode); const count = pending[mode].length;
             return <Pressable key={mode} accessibilityRole="button" accessibilityLabel={`${entry.label}${count ? `, kody do wysłania: ${count}` : ""}`} onPress={() => open(mode)}
                 style={({pressed}) => [styles.primaryMode, pressed && {opacity: 0.75}]}>
@@ -34,9 +48,9 @@ export default function ScanMenuScreen() {
                 <Icon name="arrowRight" size={19} color={colors.primary}/>
             </Pressable>;
         })}</View>
-        {pending[lastMode].length ? <Tile icon="scan" title={`Wróć do: ${modeMeta(lastMode).label}`} subtitle={`Kody na liście: ${pending[lastMode].length}`} onPress={() => open(lastMode)}/> : null}
-        <View style={styles.group}><SectionLabel>Gdy doręczenie się nie uda</SectionLabel><Card style={styles.menu}>{(["MISS", "REJECT", "RETURN"] as const).map(renderMode)}</Card></View>
-        <View style={styles.group}><SectionLabel>Praca z paletami</SectionLabel><Card style={styles.menu}>{(["PALLET", "PALLET_UNLOAD"] as const).map(renderMode)}</Card></View>
+        {roleAllowsMode(user?.role, lastMode) && pending[lastMode].length ? <Tile icon="scan" title={`Wróć do: ${modeMeta(lastMode).label}`} subtitle={`Kody na liście: ${pending[lastMode].length}`} onPress={() => open(lastMode)}/> : null}
+        {failedDeliveryModes.length ? <View style={styles.group}><SectionLabel>Gdy doręczenie się nie uda</SectionLabel><Card style={styles.menu}>{failedDeliveryModes.map(renderMode)}</Card></View> : null}
+        {palletModes.length ? <View style={styles.group}><SectionLabel>Praca z paletami</SectionLabel><Card style={styles.menu}>{palletModes.map(renderMode)}</Card></View> : null}
         <Tile icon="search" title="Sprawdź kod bez rejestrowania" subtitle="Odczytaj status i historię paczki" onPress={() => router.push("/shipment-lookup")}/>
     </ScrollView>;
 }

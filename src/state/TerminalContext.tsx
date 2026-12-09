@@ -7,6 +7,7 @@ import {ApiError, CurrentUser, DeviceAssignmentMode, DeviceHeartbeat, ManagerCli
 import {formatActivationCode, isDeviceCredentialFault} from "../terminal/activation";
 import {createOutboxEntry, isScanQueued, isTransientSendError, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
 import {modeIsSingleScan} from "../terminal/soap";
+import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
 import type {DeviceInformation, HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
 import {summarizeLocalWork} from "../terminal/day";
@@ -31,7 +32,7 @@ export type SendOutcome =
 
 type PendingScans = Record<ScanMode, ScanItem[]>;
 
-const EMPTY_PENDING: PendingScans = {COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: [], OUT_FOR_DELIVERY: []};
+const EMPTY_PENDING: PendingScans = {ACCEPT: [], COLLECT: [], PALLET: [], PALLET_UNLOAD: [], RETURN: [], REJECT: [], MISS: [], HANDOVER: [], OUT_FOR_DELIVERY: []};
 const DEFAULT_OPTIONS: ScanOptions = {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""};
 export const HISTORY_LIMIT = 50;
 
@@ -422,7 +423,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             responsibleUser: user?.username || "",
             departmentCode: device.departmentCode || user?.departmentCode || "",
             pairKey,
-            deviceUserType: "SUPPLIER",
+            deviceUserType: deviceUserTypeForRole(user?.role),
             deviceType: device.deviceType || "MOBILE",
         };
     }, [device, pairKey, user]);

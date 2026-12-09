@@ -88,12 +88,13 @@ const UNSAFE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const REQUEST_TIMEOUT_MS = 20000;
 
 const SOAP_ACTIONS: Record<ScanMode, string> = {
+    ACCEPT: "processAccept",
     COLLECT: "processCollect",
     PALLET: "processPalletScan",
     PALLET_UNLOAD: "processPalletUnload",
-    RETURN: "processTerminal",
-    REJECT: "processTerminal",
-    MISS: "processTerminal",
+    RETURN: "processReturn",
+    REJECT: "processReject",
+    MISS: "processMissed",
     HANDOVER: "processHandover",
     OUT_FOR_DELIVERY: "processOutForDelivery",
 };

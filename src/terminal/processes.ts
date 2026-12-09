@@ -158,14 +158,36 @@ const PROCESS_TYPE_MODES: Record<string, ScanMode> = {RETURN: "RETURN", REJECT: 
 
 type ParsedRequest = {mode: ScanMode | null; trackingNumbers: string[]; palletCode: string | null; detail: string | null};
 
-const DETAIL_PATHS: Record<string, [string, string, string]> = {
-    RETURN: ["DeliveryReturnRequest", "DeliveryReturnDetails", "DeliveryReturnDetail"],
-    REJECT: ["DeliveryRejectRequest", "DeliveryRejectDetails", "DeliveryRejectDetail"],
-    MISS: ["DeliveryMissedRequest", "DeliveryMissedDetails", "DeliveryMissedDetail"],
+// Typed roots (RejectRequest...) carry the details directly; logs stored before them used TerminalRequest wrappers.
+const DELIVERY_PROCESSES: Record<string, {request: string; response: string; legacy: string; details: string; detail: string}> = {
+    RETURN: {request: "ReturnRequest", response: "ReturnResponse", legacy: "DeliveryReturn",
+        details: "DeliveryReturnDetails", detail: "DeliveryReturnDetail"},
+    REJECT: {request: "RejectRequest", response: "RejectResponse", legacy: "DeliveryReject",
+        details: "DeliveryRejectDetails", detail: "DeliveryRejectDetail"},
+    MISS: {request: "MissedRequest", response: "MissedResponse", legacy: "DeliveryMissed",
+        details: "DeliveryMissedDetails", detail: "DeliveryMissedDetail"},
 };
 
 const codes = (details: XmlNode[]) =>
     details.map((detail) => text(detail, "TrackingNumber")).filter((code): code is string => Boolean(code));
+
+const deliveryRequest = (mode: ScanMode, container: XmlNode): ParsedRequest => {
+    const process = DELIVERY_PROCESSES[mode];
+    const details = list(container, process.details, process.detail);
+    const reason = mode === "REJECT" ? text(details[0] || {}, "RejectReason") : null;
+    return {mode, trackingNumbers: codes(details), palletCode: null, detail: reason ? `Powód: ${reason}` : null};
+};
+
+const deliveryResponse = (mode: ScanMode, document: XmlNode): XmlNode => {
+    const process = DELIVERY_PROCESSES[mode];
+    const typed = node(document[process.response]);
+    return Object.keys(typed).length ? typed : node(node(document.TerminalResponse)[`${process.legacy}Response`]);
+};
+
+const deliveryResponseDetails = (mode: ScanMode, response: XmlNode) => {
+    const legacy = DELIVERY_PROCESSES[mode].legacy;
+    return list(response, `${legacy}ResponseDetails`, `${legacy}ResponseDetail`);
+};
 
 export const parseProcessRequest = (xml: string | null): ParsedRequest => {
     const document = parseXml(xml);
@@ -178,6 +200,11 @@ export const parseProcessRequest = (xml: string | null): ParsedRequest => {
         const recipient = text(details, "RecipientName");
         return {mode: "HANDOVER", trackingNumbers: codes(list(node(document.HandoverRequest), "HandoverDetails", "HandoverDetail")),
             palletCode: null, detail: recipient ? `Odebrał(a): ${recipient}` : null};
+    }
+    if (document.AcceptRequest) {
+        return {mode: "ACCEPT",
+            trackingNumbers: codes(list(node(document.AcceptRequest), "AcceptDetails", "AcceptDetail")),
+            palletCode: null, detail: null};
     }
     if (document.OutForDeliveryRequest) {
         return {mode: "OUT_FOR_DELIVERY",
@@ -192,16 +219,19 @@ export const parseProcessRequest = (xml: string | null): ParsedRequest => {
         return {mode: "PALLET_UNLOAD", trackingNumbers: [],
             palletCode: text(node(document.PalletUnloadRequest), "PalletTrackingNumber"), detail: null};
     }
+    const typedMode = Object.keys(DELIVERY_PROCESSES)
+        .find((processType) => document[DELIVERY_PROCESSES[processType].request]);
+    if (typedMode) {
+        const mode = PROCESS_TYPE_MODES[typedMode];
+        return deliveryRequest(mode, node(document[DELIVERY_PROCESSES[typedMode].request]));
+    }
     if (document.TerminalRequest) {
         const request = node(document.TerminalRequest);
         const mode = PROCESS_TYPE_MODES[text(request, "ProcessType") || ""] || null;
         if (!mode) {
             return {mode: null, trackingNumbers: [], palletCode: null, detail: null};
         }
-        const [wrapper, listName, item] = DETAIL_PATHS[mode];
-        const details = list(node(request[wrapper]), listName, item);
-        const reason = mode === "REJECT" ? text(details[0] || {}, "RejectReason") : null;
-        return {mode, trackingNumbers: codes(details), palletCode: null, detail: reason ? `Powód: ${reason}` : null};
+        return deliveryRequest(mode, node(request[`${DELIVERY_PROCESSES[mode].legacy}Request`]));
     }
     return {mode: null, trackingNumbers: [], palletCode: null, detail: null};
 };
@@ -217,6 +247,7 @@ const newNumber = (detail: XmlNode) => {
 const flag = (value: string | null) => (value === null ? null : value === "true");
 
 const PARCEL_RESPONSES: Partial<Record<ScanMode, {name: string; success: string}>> = {
+    ACCEPT: {name: "Accept", success: "Przyjęta na oddział"},
     COLLECT: {name: "Collect", success: "Odebrana od klienta"},
     HANDOVER: {name: "Handover", success: "Doręczona odbiorcy"},
     OUT_FOR_DELIVERY: {name: "OutForDelivery", success: "Wydana do doręczenia"},
@@ -260,19 +291,26 @@ export const parseProcessResponse = (mode: ScanMode | null, xml: string | null):
         ].filter(Boolean).join(", ") || null;
         return {parcels, detail, problem: humanMessage(text(response, "ErrorMessage")), overallSuccess: flag(text(response, "Success"))};
     }
-    const terminal = node(document.TerminalResponse);
     if (mode === "REJECT") {
-        const parcels = list(node(terminal.DeliveryRejectResponse), "DeliveryRejectResponseDetails", "DeliveryRejectResponseDetail")
-            .map((detail) => ({
-                trackingNumber: text(detail, "TrackingNumber") || "",
-                success: true,
-                message: newNumber(detail) ? "Odmowa przyjęta — przesyłka wraca do nadawcy" : "Odmowa przyjęta",
-                newTrackingNumber: newNumber(detail),
-            }));
-        return {parcels, detail: null, problem: null, overallSuccess: parcels.length ? true : null};
+        const response = deliveryResponse(mode, document);
+        const parcels = deliveryResponseDetails(mode, response)
+            .map((detail) => {
+                const success = text(detail, "Success") !== "false";
+                return {
+                    trackingNumber: text(detail, "TrackingNumber") || "",
+                    success,
+                    message: success
+                        ? (newNumber(detail) ? "Odmowa przyjęta — przesyłka wraca do nadawcy" : "Odmowa przyjęta")
+                        : humanMessage(text(detail, "ErrorMessage")) || "Nie udało się zarejestrować odmowy",
+                    newTrackingNumber: success ? newNumber(detail) : null,
+                };
+            });
+        return {parcels, detail: null, problem: humanMessage(text(response, "ErrorMessage")),
+            overallSuccess: flag(text(response, "Success")) ?? (parcels.length ? parcels.every((parcel) => parcel.success) : null)};
     }
     if (mode === "RETURN") {
-        const parcels = list(node(terminal.DeliveryReturnResponse), "DeliveryReturnResponseDetails", "DeliveryReturnResponseDetail")
+        const response = deliveryResponse(mode, document);
+        const parcels = deliveryResponseDetails(mode, response)
             .map((detail) => {
                 const error = humanMessage(text(detail, "ErrorMessage"));
                 const success = !error && text(detail, "UpdateStatus") !== "NOT_OK" && text(detail, "UpdateStatus") !== "ERROR";
@@ -285,12 +323,19 @@ export const parseProcessResponse = (mode: ScanMode | null, xml: string | null):
                     newTrackingNumber: success ? newNumber(detail) : null,
                 };
             });
-        return {parcels, detail: null, problem: null, overallSuccess: null};
+        return {parcels, detail: null, problem: humanMessage(text(response, "ErrorMessage")),
+            overallSuccess: flag(text(response, "Success"))};
+    }
+    if (mode === "MISS") {
+        const response = deliveryResponse(mode, document);
+        return {parcels: [], detail: null, problem: humanMessage(text(response, "ErrorMessage")),
+            overallSuccess: flag(text(response, "Success"))};
     }
     return {parcels: [], detail: null, problem: null, overallSuccess: null};
 };
 
 const TITLES: Record<ScanMode, string> = {
+    ACCEPT: "Przyjęcie na oddział",
     COLLECT: "Odbiór od klienta",
     HANDOVER: "Doręczenie",
     OUT_FOR_DELIVERY: "Wydanie do doręczenia",

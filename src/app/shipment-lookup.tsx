@@ -29,6 +29,7 @@ import {
     statusStep,
     statusTone,
 } from "../terminal/shipmentLookup";
+import {isWarehouseRole, roleAllowsMode} from "../terminal/roles";
 import type {ScanMode} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
 import {Banner, Button, Card, Chip, Field, IconButton, Pill, SectionLabel, Tile} from "../ui/components";
@@ -94,17 +95,19 @@ function PartyCard({title, party, actions}: {title: string; party: ShipmentParty
 
 type QuickAction = {mode: ScanMode; code: string; label: string; icon: IconName; primary?: boolean};
 
-const quickActions = (details: ShipmentLookupDetails): QuickAction[] => {
+const quickActions = (details: ShipmentLookupDetails, role: string | null | undefined): QuickAction[] => {
     const trackingNumber = details.shipment.trackingNumber.value;
     const status = details.shipment.shipmentStatus;
     if (status === "DELIVERY" || status === "CANCELED") {
         return [];
     }
-    return [
+    const actions: QuickAction[] = [
+        {mode: "ACCEPT", code: trackingNumber, label: "Przyjmij", icon: "package", primary: true},
         {mode: "HANDOVER", code: trackingNumber, label: "Doręcz", icon: "check", primary: true},
         {mode: "MISS", code: trackingNumber, label: "Nieobecny", icon: "door"},
         {mode: "REJECT", code: trackingNumber, label: "Odmowa", icon: "reject"},
     ];
+    return actions.filter((action) => roleAllowsMode(role, action.mode) && (action.mode !== "ACCEPT" || isWarehouseRole(role)));
 };
 
 export default function ShipmentLookupScreen() {
@@ -118,7 +121,7 @@ export default function ShipmentLookupScreen() {
 
 function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: ManagerClient; initialCode: string; storageKey: string}) {
     const insets = useSafeAreaInsets();
-    const {addScan} = useTerminal();
+    const {addScan, user} = useTerminal();
     const [code, setCode] = useState("");
     const [cameraOn, setCameraOn] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -244,7 +247,7 @@ function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: Man
     const events = allEvents.slice(0, eventLimit);
     const tone = shipment ? statusTone(shipment.shipmentStatus) : "info";
     const step = shipment ? statusStep(shipment.shipmentStatus) : null;
-    const actions = details ? quickActions(details) : [];
+    const actions = details ? quickActions(details, user?.role) : [];
     const parcelFacts = shipment
         ? [serviceLevelLabel(shipment.serviceLevel), formatWeight(shipment.weight), formatDimensions(shipment.dimensions)].filter(Boolean).join(" · ")
         : "";

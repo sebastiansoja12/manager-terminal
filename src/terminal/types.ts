@@ -1,4 +1,4 @@
-export type ScanMode = "COLLECT" | "PALLET" | "PALLET_UNLOAD" | "RETURN" | "REJECT" | "MISS" | "HANDOVER" | "OUT_FOR_DELIVERY";
+export type ScanMode = "ACCEPT" | "COLLECT" | "PALLET" | "PALLET_UNLOAD" | "RETURN" | "REJECT" | "MISS" | "HANDOVER" | "OUT_FOR_DELIVERY";
 
 export type DeviceInformation = {
     version: string;
@@ -6,7 +6,7 @@ export type DeviceInformation = {
     responsibleUser: string;
     departmentCode: string;
     pairKey: string;
-    deviceUserType: "MANAGER" | "SUPPLIER";
+    deviceUserType: "MANAGER" | "SUPPLIER" | "WAREHOUSE";
     deviceType: string;
 };
 
