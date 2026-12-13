@@ -13,6 +13,9 @@ export type DeviceInformation = {
 export type ScanItem = {
     code: string;
     scannedAt: string;
+    returnToken?: string;
+    handoverCode?: string;
+    originalCode?: string | null;
 };
 
 export type ScanOptions = {
