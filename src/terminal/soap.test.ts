@@ -61,6 +61,17 @@ test("handover envelope contains recipient, escaped signature and tracking numbe
     assert.match(xml, /<HandoverDetails><RecipientName>Jan Kowalski<\/RecipientName><Signature>&lt;svg\/&gt;<\/Signature><HandoverDetail><TrackingNumber>FTM-1<\/TrackingNumber><\/HandoverDetail>/);
 });
 
+test("handover envelope carries a code only for shipments that have one and flags outbox sends in XSD order", () => {
+    const withCodes = [{code: "FTM-1", scannedAt: "", handoverCode: " 123456 "}, {code: "FTM-2", scannedAt: ""}];
+    const signed = {...options, recipientName: "Jan Kowalski", signature: "<svg/>"};
+    const direct = buildEnvelope("HANDOVER", device, withCodes, signed);
+    assert.match(direct, /<HandoverDetail><TrackingNumber>FTM-1<\/TrackingNumber><HandoverCode>123456<\/HandoverCode><\/HandoverDetail><HandoverDetail><TrackingNumber>FTM-2<\/TrackingNumber><\/HandoverDetail>/);
+    assert.doesNotMatch(direct, /RegisteredOffline/);
+    const queued = buildEnvelope("HANDOVER", device, withCodes, signed, true);
+    assert.match(queued, /<Signature>&lt;svg\/&gt;<\/Signature><RegisteredOffline>true<\/RegisteredOffline><HandoverDetail>/);
+    assert.doesNotMatch(buildEnvelope("COLLECT", device, withCodes, signed, true), /RegisteredOffline|HandoverCode/);
+});
+
 test("handover envelope skips empty recipient confirmation", () => {
     const xml = buildEnvelope("HANDOVER", device, items, options);
     assert.match(xml, /<HandoverDetails><HandoverDetail><TrackingNumber>FTM-1/);
@@ -217,4 +228,13 @@ test("parses accept response per parcel", () => {
         + `</ns2:AcceptResponseDetails></ns2:AcceptResponse>`));
     assert.equal(result.processId, "P-3");
     assert.deepEqual(result.details, [{code: "FTM-1", success: true, message: null}]);
+});
+
+test("return envelope carries each item's own token and falls back to the options token", () => {
+    const xml = buildEnvelope("RETURN", device, [
+        {code: "FTM-RET-1", scannedAt: "", returnToken: "111111"},
+        {code: "FTM-RET-2", scannedAt: "", returnToken: "222222"},
+        {code: "FTM-3", scannedAt: ""},
+    ], options);
+    assert.deepEqual([...xml.matchAll(/<ReturnToken>([^<]*)<\/ReturnToken>/g)].map((match) => match[1]), ["111111", "222222", "12345"]);
 });

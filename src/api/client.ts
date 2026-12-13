@@ -15,6 +15,8 @@ import type {ShipmentLookupDetails} from "../terminal/shipmentLookup";
 import type {PalletDetails, PalletHistoryEntry} from "../terminal/pallet";
 import type {DeliveryHistoryEntry, DeliveryRelation} from "../terminal/deliveryHistory";
 import type {ConfigurationRevision, SubstituteCandidate, SupplierConfiguration, SupplierConfigurationUpdate} from "../terminal/supplierConfiguration";
+import {returnPickupLookupBody} from "../terminal/returnPickup";
+import type {ReturnPickup} from "../terminal/returnPickup";
 import type {DeviceInformation, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
 
 export type Wrapped<T> = {value: T} | null;
@@ -286,6 +288,10 @@ export class ManagerClient {
         return parseJson<DeviceHeartbeatResponse>(body);
     }
 
+    async handoverRequirements(): Promise<{handoverTokenRequired: boolean}> {
+        return parseJson<{handoverTokenRequired: boolean}>(await this.request("GET", "/terminal/handover/requirements"));
+    }
+
     async shipmentByTrackingNumber(trackingNumber: string): Promise<ShipmentLookupDetails> {
         const path = `/shipments/tracking-numbers/${encodeURIComponent(trackingNumber)}/control-center`;
         return parseJson<ShipmentLookupDetails>(await this.request("GET", path));
@@ -501,11 +507,20 @@ export class ManagerClient {
         return parseJson<ProcessLog>(await this.request("GET", `/process-logs/${encodeURIComponent(processId)}`));
     }
 
+    async lookupReturnPickup(scannedCode: string | null, token: string, deviceId: string): Promise<ReturnPickup> {
+        const body = await this.request("POST", "/terminal/returns/lookup", {
+            body: returnPickupLookupBody(scannedCode, token, deviceId),
+            headers: {"Content-Type": "application/json"},
+        });
+        return parseJson<ReturnPickup>(body);
+    }
+
     async sendScans(mode: ScanMode,
                     device: DeviceInformation,
                     items: ScanItem[],
-                    options: ScanOptions): Promise<TerminalResult> {
-        const xml = buildEnvelope(mode, device, items, options);
+                    options: ScanOptions,
+                    registeredOffline = false): Promise<TerminalResult> {
+        const xml = buildEnvelope(mode, device, items, options, registeredOffline);
         let responseBody: string;
         try {
             responseBody = await this.request("POST", "/ws", {

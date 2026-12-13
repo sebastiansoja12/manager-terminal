@@ -50,7 +50,8 @@ export const modeIsSingleScan = (mode: ScanMode) => modeIsPallet(mode);
 export const buildEnvelope = (mode: ScanMode,
                               device: DeviceInformation,
                               items: ScanItem[],
-                              options: ScanOptions): string => {
+                              options: ScanOptions,
+                              registeredOffline = false): string => {
     const department = device.departmentCode;
     const supplier = options.supplierCode.trim();
     switch (mode) {
@@ -74,7 +75,8 @@ export const buildEnvelope = (mode: ScanMode,
                 + `<HandoverDetails>`
                 + element("RecipientName", options.recipientName.trim())
                 + element("Signature", options.signature)
-                + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}</HandoverDetail>`).join("")
+                + (registeredOffline ? element("RegisteredOffline", "true") : "")
+                + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}${element("HandoverCode", item.handoverCode?.trim())}</HandoverDetail>`).join("")
                 + `</HandoverDetails>`
                 + `</HandoverRequest>`);
         case "OUT_FOR_DELIVERY":
@@ -116,7 +118,7 @@ export const buildEnvelope = (mode: ScanMode,
                     + element("DeliveryStatus", "RETURN")
                     + element("DepartmentCode", department)
                     + element("SupplierCode", supplier)
-                    + element("ReturnToken", options.returnToken.trim())
+                    + element("ReturnToken", (item.returnToken ?? options.returnToken).trim())
                     + `</DeliveryReturnDetail>`).join("")
                 + `</DeliveryReturnDetails>`));
         case "MISS":

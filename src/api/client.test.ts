@@ -233,3 +233,31 @@ test("own region profile requests encode the supplier code and preserve the exac
     assert.equal(profile.supplierId, "6047483447382963523");
     assert.deepEqual(profile.deliveryArea?.postalCodes, ["00-001"]);
 });
+
+test("lookupReturnPickup posts the token in the JSON body and surfaces the server message", async (context) => {
+    let status = 200;
+    const calls: {path: string; method?: string; body: unknown}[] = [];
+    context.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, options: RequestInit) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/auth/csrf") { return Response.json({token: "test-csrf"}); }
+        calls.push({path, method: options.method, body: JSON.parse(String(options.body))});
+        if (status === 409) { return new Response('{"message":"Ten zwrot został już odebrany."}', {status, headers: {"Content-Type": "application/json"}}); }
+        return new Response('{"originalTrackingNumber":"FTM-5","returnShipmentId":{"value":42},"returnTrackingNumber":"FTM-RET-5","label":{"sender":{"name":"A","street":"S","postalCode":"00-001","city":"C","countryCode":"PL"},"recipient":{"name":"B","street":"S","postalCode":"00-001","city":"C","countryCode":"PL"},"barcodeValue":"FTM-RET-5"}}');
+    });
+    const client = new ManagerClient("https://manager.invalid");
+    const pickup = await client.lookupReturnPickup("FTM-5", "012345", "TL:1");
+    assert.equal(pickup.returnTrackingNumber, "FTM-RET-5");
+    assert.deepEqual(calls[0], {path: "/terminal/returns/lookup", method: "POST", body: {trackingNumber: "FTM-5", returnToken: "012345", deviceId: "TL:1"}});
+    status = 409;
+    await assert.rejects(client.lookupReturnPickup(null, "012345", "TL:1"), (error: Error) => error.message === "Ten zwrot został już odebrany.");
+});
+
+test("handoverRequirements reads the flag from the terminal requirements endpoint", async (context) => {
+    const calls: {path: string; method?: string}[] = [];
+    context.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, options: RequestInit) => {
+        calls.push({path: new URL(String(input)).pathname, method: options.method});
+        return Response.json({handoverTokenRequired: true});
+    });
+    assert.deepEqual(await new ManagerClient("https://manager.invalid").handoverRequirements(), {handoverTokenRequired: true});
+    assert.deepEqual(calls, [{path: "/terminal/handover/requirements", method: "GET"}]);
+});

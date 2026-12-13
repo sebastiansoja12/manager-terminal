@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
+import {canRestoreOutboxEntry, createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
 import type {HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types.ts";
 import {readSignaturePreview, signatureSvg} from "./signature.ts";
 
@@ -105,7 +105,7 @@ test("restores complete batches with their original options and scan ordering", 
     const original = {...options, returnToken: "TOKEN", recipientName: "SIGNER", signature: "<svg/>"};
     const queued = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: "08:00"}, {code: "B", scannedAt: "08:01"}], original, "timeout");
     const before = pending();
-    const result = restoreOutboxBatch(before, queued, false)!;
+    const result = restoreOutboxBatch(before, queued, false, false)!;
     assert.deepEqual(result.pending.HANDOVER.map((item) => item.code), ["B", "A"]);
     assert.deepEqual(result.options, original);
     assert.notEqual(result.options, queued.options);
@@ -114,9 +114,19 @@ test("restores complete batches with their original options and scan ordering", 
 });
 test("does not restore over scans in any mode or during an in-flight retry", () => {
     const queued = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}], options, "timeout");
-    assert.equal(restoreOutboxBatch(pending(), queued, true), null);
-    assert.equal(restoreOutboxBatch({...pending(), COLLECT: [{code: "OTHER", scannedAt: ""}]}, queued, false), null);
+    assert.equal(restoreOutboxBatch(pending(), queued, true, false), null);
+    assert.equal(restoreOutboxBatch({...pending(), COLLECT: [{code: "OTHER", scannedAt: ""}]}, queued, false, false), null);
     assert.equal(queued.items.length, 1);
+});
+test("a queued handover is not restored to the list while the handover code is required, other modes still are", () => {
+    const handover = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}], options, "timeout");
+    const collect = createOutboxEntry("COLLECT", [{code: "A", scannedAt: ""}], options, "timeout");
+    assert.equal(canRestoreOutboxEntry(handover, true), false);
+    assert.equal(canRestoreOutboxEntry(handover, false), true);
+    assert.equal(canRestoreOutboxEntry(collect, true), true);
+    assert.equal(restoreOutboxBatch(pending(), handover, false, true), null);
+    assert.notEqual(restoreOutboxBatch(pending(), handover, false, false), null);
+    assert.notEqual(restoreOutboxBatch(pending(), collect, false, true), null);
 });
 test("local history searches codes, messages and process IDs without searching private batch options", () => {
     const sent = entry({processId: "6047483447382963523", details: [{code: "PKG-1", success: true, message: "Przesyłka załadowana"}]});
@@ -156,7 +166,7 @@ test("detects queued scans only in the same process mode and preserves identifie
 test("restored handover options retain an actual renderable signature after persistence", () => {
     const signature = signatureSvg([[{x: 10, y: 20}, {x: 30, y: 40}]], 200, 240);
     const queued = createOutboxEntry("HANDOVER", [{code: "PKG-1", scannedAt: ""}], {...options, recipientName: "Signer", signature}, "timeout");
-    const restored = restoreOutboxBatch(pending(), JSON.parse(JSON.stringify(queued)), false)!;
+    const restored = restoreOutboxBatch(pending(), JSON.parse(JSON.stringify(queued)), false, false)!;
     assert.equal(restored.options.signature, signature);
     assert.deepEqual(readSignaturePreview(restored.options.signature), {width: 200, height: 240, paths: ["M10 20 L30 40"]});
 });
@@ -223,4 +233,25 @@ test("history status distinguishes partial results", () => {
         details: [{code: "A", success: true, message: null}, {code: "B", success: false, message: null}],
     })), "partial");
     assert.equal(historyStatus(entry({success: false, details: []})), "error");
+});
+
+test("return token row counts per-item tokens as saved", () => {
+    const row = (items: ScanItem[], token: string) =>
+        outboxOptionRows(createOutboxEntry("RETURN", items, {...options, returnToken: token}, "offline")).find((r) => r.label === "Token zwrotu")?.value;
+    assert.equal(row([{code: "A", scannedAt: "", returnToken: "111111"}], ""), "Zapisany — wartość ukryta");
+    assert.equal(row([{code: "A", scannedAt: "", returnToken: "111111"}, {code: "B", scannedAt: ""}], ""), "Nie podano");
+    assert.equal(row([{code: "A", scannedAt: ""}], "123456"), "Zapisany — wartość ukryta");
+});
+
+test("handover rows show that a code is saved but never its value, and the report omits it", () => {
+    const items = [{code: "A", scannedAt: "", handoverCode: "654321"}, {code: "B", scannedAt: "", handoverCode: "765432"}];
+    const queued = createOutboxEntry("HANDOVER", items, {...options, recipientName: "Jan", signature: "<svg/>"}, "offline");
+    const rows = outboxOptionRows(queued);
+    assert.deepEqual(rows[2], {label: "Kod doręczenia", value: "Zapisany — wartość ukryta"});
+    const partial = outboxOptionRows({...queued, items: [items[0], {code: "B", scannedAt: ""}]});
+    assert.deepEqual(partial[2], {label: "Kod doręczenia", value: "Zapisany częściowo — wartość ukryta"});
+    assert.equal(outboxOptionRows({...queued, items: [{code: "B", scannedAt: ""}]}).length, 2);
+    assert.doesNotMatch(JSON.stringify(rows) + JSON.stringify(partial), /654321|765432/);
+    assert.doesNotMatch(outboxReport([queued], {totalBatches: 1, paused: false}), /654321|765432/);
+    assert.equal(filterLocalOperations([], [queued], {query: "654321", mode: "ALL", period: "ALL"}).outbox.length, 0);
 });
