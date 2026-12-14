@@ -6,6 +6,9 @@ import {AppState, Platform} from "react-native";
 import {ApiError, CurrentUser, DeviceAssignmentMode, DeviceHeartbeat, ManagerClient, ManagerDevice, normalizeServerUrl} from "../api/client";
 import {formatActivationCode, isDeviceCredentialFault} from "../terminal/activation";
 import {createOutboxEntry, isScanQueued, isTransientSendError, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
+import {canQueueHandover, handoverItemsForSend, HANDOVER_OFFLINE_MESSAGE, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, settleHeldHandover, setHandoverCode as withHandoverCode} from "../terminal/handoverCode";
+import {addReturnPickup as withReturnPickup} from "../terminal/returnPickup";
+import type {ReturnPickup} from "../terminal/returnPickup";
 import {modeIsSingleScan} from "../terminal/soap";
 import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
@@ -27,7 +30,7 @@ export type AddScanResult = "added" | "duplicate" | "invalid" | "replaced" | "qu
 export type ConnectionState = "online" | "offline" | "unknown";
 
 export type SendOutcome =
-    | {status: "sent"; result: TerminalResult}
+    | {status: "sent"; result: TerminalResult; keptCodes: string[]}
     | {status: "queued"; entry: OutboxEntry};
 
 type PendingScans = Record<ScanMode, ScanItem[]>;
@@ -49,6 +52,8 @@ const KEYS = {
     supplierConfiguration: "terminal.supplierConfiguration",
     outbox: "terminal.outbox",
     outboxPaused: "terminal.outboxPaused",
+    handoverTokenRequired: "terminal.handoverTokenRequired",
+    heldHandoverCodes: "terminal.heldHandoverCodes",
     lastMode: "terminal.lastMode",
     cameraPreferred: "terminal.cameraPreferred",
 };
@@ -96,6 +101,8 @@ type TerminalState = {
     history: HistoryEntry[];
     options: ScanOptions;
     supplierConfiguration: SupplierConfiguration | null;
+    handoverTokenRequired: boolean;
+    refreshHandoverRequirements: () => void;
     outbox: OutboxEntry[];
     connection: ConnectionState;
     retrying: boolean;
@@ -110,6 +117,10 @@ type TerminalState = {
     getUnfinishedWork: () => LocalWorkSummary;
     deregister: () => Promise<void>;
     addScan: (mode: ScanMode, rawCode: string) => AddScanResult;
+    addReturnPickup: (pickup: ReturnPickup, token: string) => void;
+    setHandoverCode: (code: string, handoverCode: string) => void;
+    releaseHandoverSignature: () => void;
+    clearRecipientConfirmation: () => void;
     removeScan: (mode: ScanMode, code: string) => void;
     clearScans: (mode: ScanMode) => void;
     setOptions: (options: ScanOptions) => void;
@@ -147,6 +158,8 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
     const [history, setHistory] = useState<HistoryEntry[]>([]);
     const [options, setOptionsState] = useState<ScanOptions>(DEFAULT_OPTIONS);
     const [supplierConfiguration, setSupplierConfiguration] = useState<SupplierConfiguration | null>(null);
+    const [handoverTokenRequired, setHandoverTokenRequired] = useState(false);
+    const [handoverRequirementsRefresh, setHandoverRequirementsRefresh] = useState(0);
     const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
     const [connection, setConnection] = useState<ConnectionState>("unknown");
     const [retrying, setRetrying] = useState(false);
@@ -159,6 +172,9 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
     const [cameraPreferred, setCameraPreferredState] = useState(false);
     const pendingRef = useRef(pending);
     const outboxRef = useRef(outbox);
+    const handoverRequiredRef = useRef(false);
+    const optionsRef = useRef(options);
+    const heldHandoverRef = useRef<string[]>([]);
     const retryingRef = useRef(false);
 
     const client = useMemo(() => (serverUrl ? new ManagerClient(serverUrl) : null), [serverUrl]);
@@ -167,7 +183,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         (async () => {
             const [
                 storedUrl, storedUser, storedDevice, storedPairKey, storedSession, storedPending, storedHistory, storedOptions,
-                storedConfiguration, storedOutbox, storedLastMode, storedCameraPreferred, storedOutboxPaused,
+                storedConfiguration, storedOutbox, storedLastMode, storedCameraPreferred, storedOutboxPaused, storedHandoverTokenRequired, storedHeldHandoverCodes,
             ] = await Promise.all([
                 readJson<string>(KEYS.serverUrl, ""),
                 readJson<CurrentUser | null>(KEYS.user, null),
@@ -183,6 +199,8 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 readJson<boolean>(KEYS.cameraPreferred, false),
                 readJson<unknown>(KEYS.outboxPaused, false, true).then(readOutboxPause)
                     .catch(() => { setOutboxPauseSaveError(true); return true; }),
+                readJson<boolean>(KEYS.handoverTokenRequired, false),
+                readJson<string[]>(KEYS.heldHandoverCodes, []),
             ]);
             setServerUrl(storedUrl);
             setUser(storedUser);
@@ -191,8 +209,12 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             setOperatorSessionExpiresAt(storedSession);
             setPending({...EMPTY_PENDING, ...storedPending});
             setHistory(storedHistory);
-            setOptionsState({...DEFAULT_OPTIONS, ...storedOptions});
+            optionsRef.current = {...DEFAULT_OPTIONS, ...storedOptions};
+            setOptionsState(optionsRef.current);
             setSupplierConfiguration(storedConfiguration);
+            heldHandoverRef.current = Array.isArray(storedHeldHandoverCodes) ? storedHeldHandoverCodes : [];
+            handoverRequiredRef.current = storedHandoverTokenRequired === true;
+            setHandoverTokenRequired(storedHandoverTokenRequired === true);
             outboxRef.current = storedOutbox;
             setOutbox(storedOutbox);
             setLastModeState(storedLastMode);
@@ -245,6 +267,32 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         writeJson(KEYS.supplierConfiguration, configuration);
     }, []);
 
+    const storeHandoverTokenRequired = useCallback((required: boolean | null) => {
+        handoverRequiredRef.current = required === true;
+        setHandoverTokenRequired(required === true);
+        writeJson(KEYS.handoverTokenRequired, required);
+    }, []);
+
+    const storeHeldHandover = useCallback((codes: string[]) => {
+        heldHandoverRef.current = codes;
+        writeJson(KEYS.heldHandoverCodes, codes.length ? codes : null);
+    }, []);
+
+    const clearRecipientConfirmation = useCallback(() => {
+        const next = {...optionsRef.current, recipientName: "", signature: ""};
+        optionsRef.current = next;
+        setOptionsState(next);
+        writeJson(KEYS.options, next);
+    }, []);
+
+    const settleHeld = useCallback((codes: string[]) => {
+        const settled = settleHeldHandover(heldHandoverRef.current, codes);
+        if (settled.held !== heldHandoverRef.current) { storeHeldHandover(settled.held); }
+        if (settled.release) { clearRecipientConfirmation(); }
+    }, [storeHeldHandover, clearRecipientConfirmation]);
+
+    const releaseHandoverSignature = useCallback(() => settleHeld([]), [settleHeld]);
+
     const storeDevice = useCallback(async (managerDevice: ManagerDevice) => {
         const registeredDevice = toRegisteredDevice(managerDevice);
         setDevice(registeredDevice);
@@ -255,8 +303,10 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         setUser(null);
         setOperatorSessionExpiresAt(null);
         storeSupplierConfiguration(null);
+        storeHandoverTokenRequired(null);
+        settleHeld([]);
         await Promise.all([writeJson(KEYS.user, null), writeJson(KEYS.operatorSession, null)]);
-    }, [storeSupplierConfiguration]);
+    }, [storeSupplierConfiguration, storeHandoverTokenRequired, settleHeld]);
 
     const clearRegistration = useCallback(async () => {
         setDevice(null);
@@ -318,6 +368,21 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 }
             });
     }, [ready, user, client, storeSupplierConfiguration]);
+
+    useEffect(() => {
+        if (!ready || !user || !client) {
+            return;
+        }
+        let cancelled = false;
+        client.handoverRequirements()
+            .then((requirements) => {
+                if (!cancelled) { storeHandoverTokenRequired(requirements.handoverTokenRequired === true); }
+            })
+            .catch(() => undefined);
+        return () => { cancelled = true; };
+    }, [ready, user, client, handoverRequirementsRefresh, storeHandoverTokenRequired]);
+
+    const refreshHandoverRequirements = useCallback(() => setHandoverRequirementsRefresh((value) => value + 1), []);
 
     const getUnfinishedWork = useCallback(() => summarizeLocalWork(pendingRef.current, outboxRef.current, retryingRef.current), []);
 
@@ -392,23 +457,44 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         if (current.some((item) => item.code === code)) {
             return "duplicate";
         }
+        if (mode === "HANDOVER") { settleHeld([...current.map((entry) => entry.code), code]); }
         const item = {code, scannedAt: scanTime()};
         const single = modeIsSingleScan(mode);
         const next = {...pendingRef.current, [mode]: single ? [item] : [item, ...current]};
         pendingRef.current = next;
         setPending(next);
         return single && current.length ? "replaced" : "added";
+    }, [settleHeld]);
+
+    const addReturnPickup = useCallback((pickup: ReturnPickup, token: string) => {
+        const current = pendingRef.current.RETURN;
+        const updated = withReturnPickup(current, pickup, token, scanTime());
+        if (updated === current) {
+            return;
+        }
+        const next = {...pendingRef.current, RETURN: [updated[updated.length - 1], ...current]};
+        pendingRef.current = next;
+        setPending(next);
+    }, []);
+
+    const setHandoverCode = useCallback((code: string, handoverCode: string) => {
+        const next = {...pendingRef.current, HANDOVER: withHandoverCode(pendingRef.current.HANDOVER, code, handoverCode)};
+        pendingRef.current = next;
+        setPending(next);
     }, []);
 
     const removeScan = useCallback((mode: ScanMode, code: string) => {
+        if (mode === "HANDOVER") { settleHeld(pendingRef.current.HANDOVER.filter((item) => item.code !== code).map((item) => item.code)); }
         setPending((current) => ({...current, [mode]: current[mode].filter((item) => item.code !== code)}));
-    }, []);
+    }, [settleHeld]);
 
     const clearScans = useCallback((mode: ScanMode) => {
+        if (mode === "HANDOVER") { settleHeld([]); }
         setPending((current) => ({...current, [mode]: []}));
-    }, []);
+    }, [settleHeld]);
 
     const setOptions = useCallback((next: ScanOptions) => {
+        optionsRef.current = next;
         setOptionsState(next);
         writeJson(KEYS.options, next);
     }, []);
@@ -433,29 +519,42 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             throw new Error("Urządzenie nie jest aktywowane");
         }
         const information = deviceInformation();
-        const items = [...pendingRef.current[mode]].reverse();
-        if (!items.length) {
+        const pendingItems = [...pendingRef.current[mode]].reverse();
+        if (!pendingItems.length) {
             throw new Error("Brak zeskanowanych kodów");
         }
+        const items = mode === "HANDOVER" ? handoverItemsForSend(pendingItems, handoverRequiredRef.current) : pendingItems;
+        const sentOptions = optionsRef.current;
         const sentCodes = new Set(items.map((item) => item.code));
         const dropSent = () => setPending((current) => ({...current, [mode]: current[mode].filter((item) => !sentCodes.has(item.code))}));
         try {
-            const result = await client.sendScans(mode, information, items, options);
+            const result = await client.sendScans(mode, information, items, sentOptions);
             setConnection("online");
-            dropSent();
+            let keptCodes: string[] = [];
+            if (mode === "HANDOVER" && handoverRequiredRef.current) {
+                keptCodes = keptHandoverCodes(items, result);
+                setPending((current) => ({...current, HANDOVER: keepRefusedHandovers(current.HANDOVER, items, result)}));
+            } else {
+                dropSent();
+            }
+            storeHeldHandover(heldAfterSend(mode, heldHandoverRef.current, keptCodes));
             recordHistory(result, items.length);
-            return {status: "sent", result};
+            return {status: "sent", result, keptCodes};
         } catch (error) {
             if (!isTransientSendError(error)) {
                 throw error;
             }
             setConnection("offline");
-            const entry = createOutboxEntry(mode, items, options, (error as Error).message);
+            if (mode === "HANDOVER" && !canQueueHandover(sentOptions, handoverRequiredRef.current)) {
+                throw new Error(HANDOVER_OFFLINE_MESSAGE);
+            }
+            const entry = createOutboxEntry(mode, items, sentOptions, (error as Error).message);
             dropSent();
+            storeHeldHandover(heldAfterSend(mode, heldHandoverRef.current, []));
             updateOutbox((current) => [...current, entry]);
             return {status: "queued", entry};
         }
-    }, [client, deviceInformation, options, recordHistory, updateOutbox]);
+    }, [client, deviceInformation, recordHistory, updateOutbox, storeHeldHandover]);
 
     const retryOutbox = useCallback(async (entryId?: string, automatic = false) => {
         if (!client || !user || retryingRef.current || automatic && outboxPausedRef.current) {
@@ -474,7 +573,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             const information = deviceInformation();
             await retryQueuedEntries(queue, {
                 shouldPause: () => automatic && outboxPausedRef.current,
-                send: (entry) => client.sendScans(entry.mode, information, entry.items, entry.options),
+                send: (entry) => client.sendScans(entry.mode, information, entry.items, entry.options, true),
                 sent: (entry, result) => {
                     setConnection("online");
                     updateOutbox((current) => current.filter((item) => item.id !== entry.id));
@@ -502,14 +601,15 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         if (!entry) {
             return false;
         }
-        const restored = restoreOutboxBatch(pendingRef.current, entry, retryingRef.current);
+        const restored = restoreOutboxBatch(pendingRef.current, entry, retryingRef.current, handoverTokenRequired);
         if (!restored) { return false; }
+        storeHeldHandover([]);
         pendingRef.current = restored.pending;
         setPending(restored.pending);
         setOptions(restored.options);
         updateOutbox((current) => current.filter((item) => item.id !== entryId));
         return true;
-    }, [updateOutbox, setOptions]);
+    }, [updateOutbox, setOptions, storeHeldHandover, handoverTokenRequired]);
 
     const discardOutboxEntry = useCallback((entryId: string) => {
         if (retryingRef.current) { return false; }
@@ -559,13 +659,13 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
 
     const value = useMemo<TerminalState>(() => ({
         ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
-        options, supplierConfiguration, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
-        deregister, addScan, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
+        options, supplierConfiguration, handoverTokenRequired, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
+        deregister, addScan, addReturnPickup, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
         retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
         outboxPaused, outboxPauseSaveError, setOutboxPaused,
     }), [ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
-        options, supplierConfiguration, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
-        deregister, addScan, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
+        options, supplierConfiguration, handoverTokenRequired, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
+        deregister, addScan, addReturnPickup, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
         retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
         outboxPaused, outboxPauseSaveError, setOutboxPaused]);
 

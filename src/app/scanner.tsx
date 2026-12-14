@@ -4,6 +4,9 @@ import React, {useEffect, useRef, useState} from "react";
 import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
+import {handoverCodeError} from "../terminal/handoverCode";
+import {normalizeReturnToken} from "../terminal/returnPickup";
+import type {ReturnPickup} from "../terminal/returnPickup";
 import {isDeviceCredentialFault, isOperatorSessionFault} from "../terminal/activation";
 import {modeIsDeliveryProcess, modeIsPallet, modeIsSingleScan, TerminalFaultError} from "../terminal/soap";
 import {isScanRequired, isSignatureRequired} from "../terminal/supplierConfiguration";
@@ -11,6 +14,7 @@ import type {ScanMode, TerminalResult} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
 import {Banner, BannerTone, Button, Card, Chip, Disclosure, Field, IconButton, SectionLabel} from "../ui/components";
 import {Icon, IconName} from "../ui/Icon";
+import {ReturnLabelCard} from "../ui/ReturnLabelCard";
 import {SignaturePad} from "../ui/SignaturePad";
 import {colors, MODES, modeLabel, modeMeta, radius, spacing, typography} from "../ui/theme";
 
@@ -77,8 +81,8 @@ function ScanFeedback({feedback}: {feedback: Feedback}) {
 export default function ScannerScreen() {
     const insets = useSafeAreaInsets();
     const {
-        pending, options, setOptions, addScan, removeScan, clearScans, send, logout, deregister, supplierConfiguration,
-        setLastMode, cameraPreferred, setCameraPreferred, outbox, outboxPaused,
+        pending, options, setOptions, addScan, addReturnPickup, client, device, removeScan, clearScans, send, logout, deregister, supplierConfiguration,
+        handoverTokenRequired, refreshHandoverRequirements, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, setLastMode, cameraPreferred, setCameraPreferred, outbox, outboxPaused,
     } = useTerminal();
     const params = useLocalSearchParams<{mode?: string}>();
     const mode: ScanMode = MODES.find((entry) => entry.mode === params.mode)?.mode || "COLLECT";
@@ -88,6 +92,12 @@ export default function ScannerScreen() {
     const [result, setResult] = useState<TerminalResult | null>(null);
     const [signatureKey, setSignatureKey] = useState(0);
     const [softKeyboard, setSoftKeyboard] = useState(true);
+    const [returnLookup, setReturnLookup] = useState<{scannedCode: string | null} | null>(null);
+    const [returnToken, setReturnToken] = useState("");
+    const [returnTokenError, setReturnTokenError] = useState<string | null>(null);
+    const [lookingUp, setLookingUp] = useState(false);
+    const [returnPickup, setReturnPickup] = useState<ReturnPickup | null>(null);
+    const [handoverCodeErrorsShown, setHandoverCodeErrorsShown] = useState(false);
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
     const items = pending[mode];
@@ -97,9 +107,17 @@ export default function ScannerScreen() {
     const signatureRequired = mode === "HANDOVER" && isSignatureRequired(supplierConfiguration);
     const queuedForMode = outbox.filter((entry) => entry.mode === mode).reduce((total, entry) => total + entry.items.length, 0);
 
+    const handoverCodeField = mode === "HANDOVER" && handoverTokenRequired;
+
     useEffect(() => {
         setLastMode(mode);
     }, [mode, setLastMode]);
+
+    useEffect(() => {
+        if (mode === "HANDOVER") {
+            refreshHandoverRequirements();
+        }
+    }, [mode, refreshHandoverRequirements]);
 
     const switchMode = (next: ScanMode) => {
         if (next === mode) {
@@ -109,9 +127,68 @@ export default function ScannerScreen() {
         setFeedback(null);
         setResult(null);
         setCode("");
+        setReturnLookup(null);
+        setReturnPickup(null);
+        setHandoverCodeErrorsShown(false);
+        releaseHandoverSignature();
+        setSignatureKey((value) => value + 1);
+    };
+
+    const openReturnLookup = (scannedCode: string | null) => {
+        setReturnLookup({scannedCode});
+        setReturnToken("");
+        setReturnTokenError(null);
+        setReturnPickup(null);
+        setResult(null);
+        setFeedback(null);
+    };
+
+    const cancelReturnLookup = () => {
+        setReturnLookup(null);
+        setReturnToken("");
+        setReturnTokenError(null);
+    };
+
+    const findReturn = async () => {
+        if (!returnLookup) {
+            return;
+        }
+        const token = normalizeReturnToken(returnToken);
+        if (!token) {
+            setReturnTokenError("Token zwrotu musi mieć 6 cyfr.");
+            return;
+        }
+        if (!client || !device) {
+            setFeedback({tone: "danger", title: "Nie znaleziono zwrotu", description: "Urządzenie nie jest aktywowane"});
+            haptic("danger");
+            return;
+        }
+        setReturnTokenError(null);
+        setLookingUp(true);
+        try {
+            const pickup = await client.lookupReturnPickup(returnLookup.scannedCode, token, device.deviceId);
+            addReturnPickup(pickup, token);
+            setReturnPickup(pickup);
+            setReturnLookup(null);
+            setReturnToken("");
+            setFeedback({tone: "success", title: "Dodano", description: `${pickup.originalTrackingNumber} → ${pickup.returnTrackingNumber}`});
+            haptic("success");
+        } catch (exception) {
+            setFeedback({tone: "danger", title: "Nie znaleziono zwrotu", description: (exception as Error).message});
+            haptic("danger");
+        } finally {
+            setLookingUp(false);
+        }
     };
 
     const handleCode = (value: string) => {
+        if (mode === "RETURN") {
+            const scanned = value.trim();
+            if (scanned) {
+                openReturnLookup(scanned);
+            }
+            return;
+        }
         const outcome = addScan(mode, value);
         const base = scanFeedback[outcome];
         const description = value.trim() || "(pusty kod)";
@@ -159,8 +236,11 @@ export default function ScannerScreen() {
         if (mode === "REJECT" && !options.rejectReason.trim()) {
             return "Podaj powód odmowy.";
         }
-        if (mode === "RETURN" && !options.returnToken.trim()) {
-            return "Podaj token zwrotu.";
+        if (mode === "RETURN" && items.some((item) => !item.returnToken)) {
+            return "Podaj token zwrotu dla każdej paczki.";
+        }
+        if (handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? ""))) {
+            return "Popraw kod doręczenia przy zaznaczonych przesyłkach.";
         }
         if (signatureRequired && !options.signature) {
             return "Wymagany jest podpis odbiorcy — włączono to w Twoich ustawieniach.";
@@ -173,7 +253,7 @@ export default function ScannerScreen() {
 
     const resetSignature = () => {
         if (mode === "HANDOVER") {
-            setOptions({...options, recipientName: "", signature: ""});
+            clearRecipientConfirmation();
             setSignatureKey((value) => value + 1);
         }
     };
@@ -181,6 +261,7 @@ export default function ScannerScreen() {
     const submit = async () => {
         const error = validationError();
         if (error) {
+            setHandoverCodeErrorsShown(handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? "")));
             setFeedback({tone: "warning", title: "Nie można wysłać", description: error});
             haptic("warning");
             return;
@@ -189,7 +270,11 @@ export default function ScannerScreen() {
         setFeedback({tone: "info", title: "Wysyłanie do managera…", description: `${items.length} szt.`});
         try {
             const outcome = await send(mode);
-            resetSignature();
+            const kept = outcome.status === "sent" ? outcome.keptCodes : [];
+            if (!kept.length) {
+                resetSignature();
+            }
+            setReturnPickup(null);
             if (outcome.status === "queued") {
                 setResult(null);
                 setFeedback({
@@ -216,7 +301,7 @@ export default function ScannerScreen() {
             setFeedback({
                 tone: "danger",
                 title: exception instanceof TerminalFaultError ? "Błąd managera" : "Błąd wysyłki",
-                description: `${message}. Kody pozostały na liście.`,
+                description: `${message.replace(/\.$/, "")}. Kody pozostały na liście.`,
             });
             haptic("danger");
             if (isDeviceCredentialFault(message)) {
@@ -227,6 +312,7 @@ export default function ScannerScreen() {
                 router.replace("/login");
             }
         } finally {
+            setHandoverCodeErrorsShown(false);
             setSending(false);
         }
     };
@@ -311,6 +397,23 @@ export default function ScannerScreen() {
                     <Text style={styles.scanRequired}>Wymagane skanowanie — ręczne dodawanie kodów jest wyłączone w Twoich ustawieniach.</Text>
                 ) : null}
 
+                {mode === "RETURN" ? (
+                    <Button label="Wpisz token bez skanu" variant="secondary" icon="keyboard" onPress={() => openReturnLookup(null)}/>
+                ) : null}
+
+                {mode === "RETURN" && returnLookup ? (
+                    <Card>
+                        {returnLookup.scannedCode ? <Text style={styles.itemCode} selectable>{returnLookup.scannedCode}</Text> : null}
+                        <Field label="Token zwrotu" value={returnToken} onChangeText={setReturnToken}
+                               keyboardType="number-pad" placeholder="6 cyfr" onSubmitEditing={findReturn} autoFocus/>
+                        {returnTokenError ? <Text style={styles.tokenError} accessibilityRole="alert">{returnTokenError}</Text> : null}
+                        <Button label="Znajdź zwrot" onPress={findReturn} loading={lookingUp}/>
+                        <Button label="Anuluj" variant="ghost" onPress={cancelReturnLookup} disabled={lookingUp}/>
+                    </Card>
+                ) : null}
+
+                {mode === "RETURN" && returnPickup ? <ReturnLabelCard pickup={returnPickup}/> : null}
+
                 {deliveryProcess ? (
                     <Card>
                         <Field
@@ -332,10 +435,6 @@ export default function ScannerScreen() {
                                 <Field label="Inny powód" hideLabel value={options.rejectReason} placeholder="Wpisz inny powód"
                                        onChangeText={(rejectReason) => setOptions({...options, rejectReason})}/>
                             </>
-                        ) : null}
-                        {mode === "RETURN" ? (
-                            <Field label="Token zwrotu" value={options.returnToken}
-                                   onChangeText={(returnToken) => setOptions({...options, returnToken})} placeholder="ReturnToken"/>
                         ) : null}
                     </Card>
                 ) : null}
@@ -387,7 +486,10 @@ export default function ScannerScreen() {
                         {modeIsSingleScan(mode) ? "Zeskanowana paleta" : "Do wysłania "}
                         {modeIsSingleScan(mode) ? null : <Text style={styles.count}>{items.length}</Text>}
                     </Text>
-                    {items.length ? <Button label="Wyczyść" variant="ghost" onPress={() => clearScans(mode)}/> : null}
+                    {items.length ? <Button label="Wyczyść" variant="ghost" onPress={() => {
+                        clearScans(mode);
+                        setReturnPickup(null);
+                    }}/> : null}
                 </View>
                 {!items.length ? (
                     <View style={styles.emptyBox}>
@@ -396,17 +498,33 @@ export default function ScannerScreen() {
                     </View>
                 ) : (
                     <View style={styles.list}>
-                        {items.map((item, index) => (
+                        {items.map((item, index) => {
+                            const codeError = handoverCodeError(item.handoverCode ?? "");
+                            return (
                             <View key={item.code} style={[styles.item, index === 0 && styles.itemLatest, index > 0 && styles.itemDivider]}>
                                 <View style={[styles.itemDot, index === 0 && {backgroundColor: colors.success}]}/>
                                 <View style={styles.flex}>
-                                    <Text style={styles.itemCode} selectable>{item.code}</Text>
+                                    <Text style={styles.itemCode} selectable>{mode === "RETURN" && item.originalCode ? `${item.originalCode} → ${item.code}` : item.code}</Text>
                                     <Text style={styles.itemMeta}>{formatTime(item.scannedAt)}</Text>
+                                    {handoverCodeField ? (
+                                        <>
+                                            <Field label="Kod doręczenia" value={item.handoverCode ?? ""} onChangeText={(value) => setHandoverCode(item.code, value)}
+                                                   keyboardType="number-pad" maxLength={6} placeholder="6 cyfr (opcjonalnie)"/>
+                                            {handoverCodeErrorsShown && codeError
+                                                ? <Text style={styles.tokenError} accessibilityRole="alert">{codeError}</Text> : null}
+                                        </>
+                                    ) : null}
                                 </View>
                                 <IconButton icon="trash" label={`Usuń ${item.code}`} tone="danger" size={40}
-                                            onPress={() => removeScan(mode, item.code)}/>
+                                            onPress={() => {
+                                                removeScan(mode, item.code);
+                                                if (returnPickup?.returnTrackingNumber === item.code) {
+                                                    setReturnPickup(null);
+                                                }
+                                            }}/>
                             </View>
-                        ))}
+                            );
+                        })}
                     </View>
                 )}
             </ScrollView>
@@ -438,6 +556,7 @@ const styles = StyleSheet.create({
     feedbackText: {flex: 1, gap: 2},
     feedbackTitle: {color: colors.text, fontSize: 17, fontWeight: "800"},
     feedbackDescription: {fontSize: 14, fontWeight: "600", ...typography.code},
+    tokenError: {color: colors.dangerText, fontSize: 13, fontWeight: "600"},
     scanRequired: {color: colors.warning, fontSize: 13, fontWeight: "600"},
     scanRow: {flexDirection: "row", alignItems: "center", gap: spacing.sm},
     scanInput: {flex: 1},

@@ -2,7 +2,7 @@ import {router, useFocusEffect, useLocalSearchParams} from "expo-router";
 import React, {useCallback, useMemo, useState} from "react";
 import {Alert, Platform, ScrollView, StyleSheet, Text, View} from "react-native";
 import {HISTORY_LIMIT, useTerminal} from "../state/TerminalContext";
-import {filterLocalOperations, historyStatus, HistoryStatus, localHistorySearchText, OutboxEntry, outboxOptionRows, outboxReport} from "../terminal/outbox";
+import {canRestoreOutboxEntry, filterLocalOperations, historyStatus, HistoryStatus, localHistorySearchText, OutboxEntry, outboxOptionRows, outboxReport} from "../terminal/outbox";
 import type {LocalHistorySearch} from "../terminal/outbox";
 import {modeIsDeliveryProcess, modeIsPallet} from "../terminal/soap";
 import type {HistoryEntry} from "../terminal/types";
@@ -69,7 +69,8 @@ function RowIcon({tone, icon}: {tone: PillTone; icon: IconName}) {
 }
 
 function OutboxCard({entry, query}: {entry: OutboxEntry; query: string}) {
-    const {retryOutbox, restoreOutboxEntry, discardOutboxEntry, retrying, pending} = useTerminal();
+    const {retryOutbox, restoreOutboxEntry, discardOutboxEntry, retrying, pending, handoverTokenRequired} = useTerminal();
+    const restorable = canRestoreOutboxEntry(entry, handoverTokenRequired);
     const [expanded, setExpanded] = useState(false);
     const [optionsExpanded, setOptionsExpanded] = useState(false);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -105,16 +106,17 @@ function OutboxCard({entry, query}: {entry: OutboxEntry; query: string}) {
             <View style={styles.entryActions}>
                 <Button label="Ponów" icon="refresh" variant="secondary" loading={retrying} style={styles.flex}
                         onPress={() => retryOutbox(entry.id)}/>
-                <Button label="Na listę" icon="list" variant="secondary" style={styles.flex} disabled={retrying || pendingCount > 0}
+                {restorable ? <Button label="Na listę" icon="list" variant="secondary" style={styles.flex} disabled={retrying || pendingCount > 0}
                         onPress={() => confirm("Przywrócić wysyłkę do skanera?", "Przywrócimy wszystkie kody i oryginalne opcje tej wysyłki. Bieżące pola opcji zostaną zastąpione.", "Przywróć", () => {
                             if (restoreOutboxEntry(entry.id)) { router.push({pathname: "/scanner", params: {mode: entry.mode}}); }
                             else { setActionError("Trwa wysyłanie lub masz już skany na listach. Dokończ je przed przywróceniem tej wysyłki."); }
-                        })}/>
+                        })}/> : null}
                 <Button label="Usuń" variant="ghost" disabled={retrying}
                         onPress={() => confirm("Usunąć wysyłkę z kolejki?", `${entry.items.length} szt. nie trafi do managera.`, "Usuń",
                             () => { if (!discardOutboxEntry(entry.id)) { setActionError("Trwa wysyłanie kolejki. Zaczekaj na wynik."); } })}/>
             </View>
-            {pendingCount > 0 ? <Text style={styles.meta}>Aby przywrócić tę wysyłkę, najpierw dokończ skany na wszystkich listach.</Text> : null}
+            {!restorable ? <Text style={styles.meta}>Wymagany jest kod doręczenia, więc tej wysyłki nie można wrócić na listę. Użyj „Ponów”, aby wysłać ją tak jak zapisano.</Text> : null}
+            {restorable && pendingCount > 0 ? <Text style={styles.meta}>Aby przywrócić tę wysyłkę, najpierw dokończ skany na wszystkich listach.</Text> : null}
         </Card>
     );
 }
