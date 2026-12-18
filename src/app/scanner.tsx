@@ -288,6 +288,9 @@ export default function ScannerScreen() {
             }
             const response = outcome.result;
             setResult(response);
+            if (mode === "HANDOVER" && !response.success) {
+                refreshHandoverRequirements();
+            }
             const partial = !response.success && response.details.some((detail) => detail.success);
             const tone: BannerTone = response.success ? "success" : partial ? "warning" : "danger";
             setFeedback({

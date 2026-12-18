@@ -39,7 +39,7 @@ export type LabelFormat = "PDF_A6" | "PDF_A4" | "ZPL";
 
 export type ShipmentSortOrder = "DELIVERY_ORDER" | "POSTAL_CODE" | "RECIPIENT_NAME" | "ASSIGNED_AT";
 
-export type ViolationCode = "REQUIRED" | "MUST_BE_POSITIVE" | "SUBSTITUTE_SELF" | "SUBSTITUTE_UNAVAILABLE" | "ENFORCED_BY_POLICY";
+export type ViolationCode = "REQUIRED" | "MUST_BE_POSITIVE" | "SUBSTITUTE_SELF" | "SUBSTITUTE_UNAVAILABLE" | "ENFORCED_BY_POLICY" | "RELAXES_OPERATOR_REQUIREMENT" | "EXCEEDS_OPERATOR_LIMIT";
 
 export type SettingDefinition = {
     setting: SupplierSetting;
@@ -169,6 +169,8 @@ export const VIOLATION_MESSAGES: Record<ViolationCode, string> = {
     SUBSTITUTE_SELF: "Nie możesz wskazać siebie jako zastępcy",
     SUBSTITUTE_UNAVAILABLE: "Wybrany kurier jest nieaktywny lub niedostępny",
     ENFORCED_BY_POLICY: "Wartość jest sprzeczna z polityką firmy",
+    RELAXES_OPERATOR_REQUIREMENT: "Operator wymaga tego ustawienia, nie można go wyłączyć",
+    EXCEEDS_OPERATOR_LIMIT: "Wartość przekracza limit ustawiony przez operatora",
 };
 
 export const toDraft = (configuration: SupplierConfiguration): ConfigurationDraft => ({

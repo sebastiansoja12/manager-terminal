@@ -367,7 +367,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                     storeSupplierConfiguration(null);
                 }
             });
-    }, [ready, user, client, storeSupplierConfiguration]);
+    }, [ready, user, client, handoverRequirementsRefresh, storeSupplierConfiguration]);
 
     useEffect(() => {
         if (!ready || !user || !client) {
