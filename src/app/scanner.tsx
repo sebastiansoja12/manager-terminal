@@ -5,12 +5,13 @@ import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
 import {handoverCodeError} from "../terminal/handoverCode";
+import {EMPTY_ENTRY, entryMethod, trackEntry} from "../terminal/identificationMethod";
 import {normalizeReturnToken} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
 import {isDeviceCredentialFault, isOperatorSessionFault} from "../terminal/activation";
 import {modeIsDeliveryProcess, modeIsPallet, modeIsSingleScan, TerminalFaultError} from "../terminal/soap";
 import {isScanRequired, isSignatureRequired} from "../terminal/supplierConfiguration";
-import type {ScanMode, TerminalResult} from "../terminal/types";
+import type {IdentificationMethod, ScanMode, TerminalResult} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
 import {Banner, BannerTone, Button, Card, Chip, Disclosure, Field, IconButton, SectionLabel} from "../ui/components";
 import {Icon, IconName} from "../ui/Icon";
@@ -19,6 +20,9 @@ import {SignaturePad} from "../ui/SignaturePad";
 import {colors, MODES, modeLabel, modeMeta, radius, spacing, typography} from "../ui/theme";
 
 const REJECT_REASONS = ["Odbiorca odmówił", "Uszkodzona paczka", "Błędny adres", "Odbiorca nieobecny"];
+
+// The courier settings decide what these operations require, so they are refreshed before and after a rejection.
+const SETTINGS_MODES: ScanMode[] = ["HANDOVER", "COLLECT"];
 
 const WEB_KEEP_FOCUS_ON_SUBMIT = Platform.OS === "web" ? {blurOnSubmit: false} : {};
 // Hardware scanners in keyboard mode type into the focused field, so Android and web keep the field focused
@@ -91,7 +95,7 @@ export default function ScannerScreen() {
     const [sending, setSending] = useState(false);
     const [result, setResult] = useState<TerminalResult | null>(null);
     const [signatureKey, setSignatureKey] = useState(0);
-    const [softKeyboard, setSoftKeyboard] = useState(true);
+    const [softKeyboard, setSoftKeyboard] = useState(false);
     const [returnLookup, setReturnLookup] = useState<{scannedCode: string | null} | null>(null);
     const [returnToken, setReturnToken] = useState("");
     const [returnTokenError, setReturnTokenError] = useState<string | null>(null);
@@ -99,6 +103,7 @@ export default function ScannerScreen() {
     const [returnPickup, setReturnPickup] = useState<ReturnPickup | null>(null);
     const [handoverCodeErrorsShown, setHandoverCodeErrorsShown] = useState(false);
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+    const codeEntry = useRef(EMPTY_ENTRY);
 
     const items = pending[mode];
     const meta = modeMeta(mode);
@@ -114,10 +119,22 @@ export default function ScannerScreen() {
     }, [mode, setLastMode]);
 
     useEffect(() => {
-        if (mode === "HANDOVER") {
+        if (SETTINGS_MODES.includes(mode)) {
             refreshHandoverRequirements();
         }
     }, [mode, refreshHandoverRequirements]);
+
+    // The system can close the keyboard without the button; the next code then comes from a scanner.
+    useEffect(() => {
+        const subscription = Keyboard.addListener("keyboardDidHide", () => setSoftKeyboard(false));
+        return () => subscription.remove();
+    }, []);
+
+    // A code typed by hand, on the screen or on a physical keyboard, must not be sent as scanned.
+    const changeCode = (value: string) => {
+        codeEntry.current = trackEntry(codeEntry.current, value, softKeyboard);
+        setCode(value);
+    };
 
     const switchMode = (next: ScanMode) => {
         if (next === mode) {
@@ -126,7 +143,8 @@ export default function ScannerScreen() {
         router.setParams({mode: next});
         setFeedback(null);
         setResult(null);
-        setCode("");
+        changeCode("");
+        hideKeyboard();
         setReturnLookup(null);
         setReturnPickup(null);
         setHandoverCodeErrorsShown(false);
@@ -181,7 +199,7 @@ export default function ScannerScreen() {
         }
     };
 
-    const handleCode = (value: string) => {
+    const handleCode = (value: string, method: IdentificationMethod) => {
         if (mode === "RETURN") {
             const scanned = value.trim();
             if (scanned) {
@@ -189,7 +207,7 @@ export default function ScannerScreen() {
             }
             return;
         }
-        const outcome = addScan(mode, value);
+        const outcome = addScan(mode, value, method);
         const base = scanFeedback[outcome];
         const description = value.trim() || "(pusty kod)";
         setFeedback({...base, description});
@@ -208,9 +226,7 @@ export default function ScannerScreen() {
     };
 
     const showKeyboard = () => {
-        if (softKeyboard) {
-            return;
-        }
+        setCameraPreferred(false);
         setSoftKeyboard(true);
         // The field may already be focused without the keyboard; refocusing makes the keyboard appear.
         inputRef.current?.blur();
@@ -218,13 +234,13 @@ export default function ScannerScreen() {
     };
 
     const submitInput = () => {
-        handleCode(code);
-        setCode("");
+        handleCode(code, entryMethod(codeEntry.current));
+        changeCode("");
         hideKeyboard();
     };
 
     const handleCameraScan = (value: string) => {
-        handleCode(value);
+        handleCode(value, "SCANNED");
         setCameraPreferred(false);
         hideKeyboard();
     };
@@ -288,7 +304,7 @@ export default function ScannerScreen() {
             }
             const response = outcome.result;
             setResult(response);
-            if (mode === "HANDOVER" && !response.success) {
+            if (SETTINGS_MODES.includes(mode) && !response.success) {
                 refreshHandoverRequirements();
             }
             const partial = !response.success && response.details.some((detail) => detail.success);
@@ -372,29 +388,39 @@ export default function ScannerScreen() {
                             icon="keyboard"
                             inputRef={inputRef}
                             value={code}
-                            onChangeText={setCode}
+                            onChangeText={changeCode}
                             onSubmitEditing={submitInput}
                             submitBehavior="submit"
                             {...WEB_KEEP_FOCUS_ON_SUBMIT}
                             returnKeyType="done"
                             placeholder={fieldLabel}
-                            showSoftInputOnFocus={softKeyboard && !cameraPreferred}
-                            onPressIn={showKeyboard}
+                            showSoftInputOnFocus={softKeyboard}
                         />
                     </View>
-                    {scanRequired ? null : (
+                    {!scanRequired && (softKeyboard || code) ? (
                         <Button label="Dodaj" variant="secondary" onPress={submitInput} disabled={!code.trim()} style={styles.addButton}/>
+                    ) : null}
+                    {scanRequired ? null : (
+                        <IconButton
+                            icon="keyboard"
+                            label={softKeyboard ? "Schowaj klawiaturę" : "Wpisz kod ręcznie"}
+                            tone={softKeyboard ? "primary" : "neutral"}
+                            size={50}
+                            onPress={softKeyboard ? hideKeyboard : showKeyboard}
+                        />
                     )}
-                    <IconButton
-                        icon="camera"
-                        label={cameraPreferred ? "Wyłącz aparat" : "Skanuj aparatem"}
-                        tone={cameraPreferred ? "primary" : "neutral"}
-                        size={50}
-                        onPress={() => {
-                            Keyboard.dismiss();
-                            setCameraPreferred(!cameraPreferred);
-                        }}
-                    />
+                    {softKeyboard && !scanRequired ? null : (
+                        <IconButton
+                            icon="camera"
+                            label={cameraPreferred ? "Wyłącz aparat" : "Skanuj aparatem"}
+                            tone={cameraPreferred ? "primary" : "neutral"}
+                            size={50}
+                            onPress={() => {
+                                Keyboard.dismiss();
+                                setCameraPreferred(!cameraPreferred);
+                            }}
+                        />
+                    )}
                 </View>
                 {scanRequired ? (
                     <Text style={styles.scanRequired}>Wymagane skanowanie — ręczne dodawanie kodów jest wyłączone w Twoich ustawieniach.</Text>

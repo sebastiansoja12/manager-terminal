@@ -200,7 +200,7 @@ function DeliveryWorkspace({client, deliveryId, draftKey}: {client: ManagerClien
         if (!trackingNumber || error || refreshingRef.current || savingRef.current) {
             return;
         }
-        const outcome = addScan(mode, trackingNumber);
+        const outcome = addScan(mode, trackingNumber, "MANUAL");
         if (outcome === "queued") {
             router.push({pathname: "/history", params: {code: trackingNumber, queued: "1"}});
             return;

@@ -229,7 +229,7 @@ function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: Man
     };
 
     const runQuickAction = (action: QuickAction) => {
-        const outcome = addScan(action.mode, action.code);
+        const outcome = addScan(action.mode, action.code, "MANUAL");
         if (outcome === "queued") {
             router.push({pathname: "/history", params: {code: action.code, queued: "1"}});
             return;

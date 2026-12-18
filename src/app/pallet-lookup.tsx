@@ -70,7 +70,7 @@ function PalletWorkspace({client, initialCode}: {client: ManagerClient; initialC
     }, [load]));
     const scanAction = (mode: "PALLET" | "PALLET_UNLOAD") => {
         if (!pallet || loading) { return; }
-        const outcome = addScan(mode, pallet.trackingNumber);
+        const outcome = addScan(mode, pallet.trackingNumber, "MANUAL");
         if (outcome === "invalid") { setError("Nieprawidłowy numer palety"); return; }
         if (outcome === "queued") { router.push({pathname: "/history", params: {code: pallet.trackingNumber, queued: "1"}}); return; }
         router.push({pathname: "/scanner", params: {mode}});

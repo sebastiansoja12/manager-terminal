@@ -9,10 +9,11 @@ import {createOutboxEntry, isScanQueued, isTransientSendError, OutboxEntry, read
 import {canQueueHandover, handoverItemsForSend, HANDOVER_OFFLINE_MESSAGE, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, settleHeldHandover, setHandoverCode as withHandoverCode} from "../terminal/handoverCode";
 import {addReturnPickup as withReturnPickup} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
+import {confirmByScan, notCollectedWithRequest} from "../terminal/identificationMethod";
 import {modeIsSingleScan} from "../terminal/soap";
 import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
-import type {DeviceInformation, HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
+import type {DeviceInformation, HistoryEntry, IdentificationMethod, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
 import {summarizeLocalWork} from "../terminal/day";
 import type {LocalWorkSummary} from "../terminal/day";
 import {readJson, readSecret, writeJson, writeSecret} from "./storage";
@@ -116,7 +117,7 @@ type TerminalState = {
     logout: (requireServerConfirmation?: boolean) => Promise<void>;
     getUnfinishedWork: () => LocalWorkSummary;
     deregister: () => Promise<void>;
-    addScan: (mode: ScanMode, rawCode: string) => AddScanResult;
+    addScan: (mode: ScanMode, rawCode: string, identificationMethod: IdentificationMethod) => AddScanResult;
     addReturnPickup: (pickup: ReturnPickup, token: string) => void;
     setHandoverCode: (code: string, handoverCode: string) => void;
     releaseHandoverSignature: () => void;
@@ -447,7 +448,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         };
     }, [ready, client, pairKey, clearRegistration]);
 
-    const addScan = useCallback((mode: ScanMode, rawCode: string): AddScanResult => {
+    const addScan = useCallback((mode: ScanMode, rawCode: string, identificationMethod: IdentificationMethod): AddScanResult => {
         const code = rawCode.trim();
         if (!code) {
             return "invalid";
@@ -455,10 +456,16 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         if (isScanQueued(outboxRef.current, mode, code)) { return "queued"; }
         const current = pendingRef.current[mode];
         if (current.some((item) => item.code === code)) {
-            return "duplicate";
+            const confirmed = confirmByScan(current, code, identificationMethod);
+            if (confirmed === current) {
+                return "duplicate";
+            }
+            pendingRef.current = {...pendingRef.current, [mode]: confirmed};
+            setPending(pendingRef.current);
+            return "replaced";
         }
         if (mode === "HANDOVER") { settleHeld([...current.map((entry) => entry.code), code]); }
-        const item = {code, scannedAt: scanTime()};
+        const item: ScanItem = {code, scannedAt: scanTime(), identificationMethod};
         const single = modeIsSingleScan(mode);
         const next = {...pendingRef.current, [mode]: single ? [item] : [item, ...current]};
         pendingRef.current = next;
@@ -535,7 +542,8 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 keptCodes = keptHandoverCodes(items, result);
                 setPending((current) => ({...current, HANDOVER: keepRefusedHandovers(current.HANDOVER, items, result)}));
             } else {
-                dropSent();
+                const kept = new Set(notCollectedWithRequest(items, result).map((item) => item.code));
+                setPending((current) => ({...current, [mode]: current[mode].filter((item) => !sentCodes.has(item.code) || kept.has(item.code))}));
             }
             storeHeldHandover(heldAfterSend(mode, heldHandoverRef.current, keptCodes));
             recordHistory(result, items.length);
@@ -577,6 +585,11 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 sent: (entry, result) => {
                     setConnection("online");
                     updateOutbox((current) => current.filter((item) => item.id !== entry.id));
+                    const kept = notCollectedWithRequest(entry.items, result);
+                    if (kept.length) {
+                        setPending((current) => ({...current, COLLECT: [
+                            ...kept.filter((item) => !current.COLLECT.some((other) => other.code === item.code)), ...current.COLLECT]}));
+                    }
                     recordHistory(result, entry.items.length);
                 },
                 failed: (entry, error, transient, attemptAt) => {
