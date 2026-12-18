@@ -35,6 +35,15 @@ test("collect envelope tells how each shipment was identified", () => {
     assert.match(xml, /<TrackingNumber>FTM-2<\/TrackingNumber><IdentificationMethod>MANUAL<\/IdentificationMethod><\/CollectDetail>/);
 });
 
+test("handover envelope tells how each shipment was identified, before the code as in the XSD", () => {
+    const xml = buildEnvelope("HANDOVER", device, [
+        {code: "FTM-1", scannedAt: "", identificationMethod: "SCANNED", handoverCode: "123456"},
+        {code: "FTM-2", scannedAt: "", identificationMethod: "MANUAL"},
+    ], options);
+    assert.match(xml, /<TrackingNumber>FTM-1<\/TrackingNumber><IdentificationMethod>SCANNED<\/IdentificationMethod><HandoverCode>123456<\/HandoverCode><\/HandoverDetail>/);
+    assert.match(xml, /<TrackingNumber>FTM-2<\/TrackingNumber><IdentificationMethod>MANUAL<\/IdentificationMethod><\/HandoverDetail>/);
+});
+
 test("reject envelope follows RejectRequest element order from XSD", () => {
     const xml = buildEnvelope("REJECT", device, [{code: "PL0000000001", scannedAt: ""}], options);
     assert.match(xml, /<RejectRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);

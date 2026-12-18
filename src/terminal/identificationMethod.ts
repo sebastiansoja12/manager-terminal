@@ -26,6 +26,9 @@ export const entryMethod = (entry: CodeEntry): IdentificationMethod =>
         ? "MANUAL" : "SCANNED";
 
 // The manager refuses valid scans together with an invalid one; they stay on the list, so nobody scans them again.
-export const notCollectedWithRequest = (sent: ScanItem[], result: TerminalResult): ScanItem[] =>
-    result.mode !== "COLLECT" ? [] : sent.filter((item) =>
+export const rejectedWithRequest = (sent: ScanItem[], result: TerminalResult): ScanItem[] =>
+    sent.filter((item) =>
         result.details.some((detail) => detail.code === item.code && detail.errorCode === "REQUEST_REJECTED"));
+
+export const unscannedCodes = (items: ScanItem[]): string[] =>
+    items.filter((item) => item.identificationMethod === "MANUAL").map((item) => item.code);

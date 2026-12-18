@@ -261,3 +261,25 @@ test("handoverRequirements reads the flag from the terminal requirements endpoin
     assert.deepEqual(await new ManagerClient("https://manager.invalid").handoverRequirements(), {handoverTokenRequired: true});
     assert.deepEqual(calls, [{path: "/terminal/handover/requirements", method: "GET"}]);
 });
+
+test("a handover sends how each shipment was identified and reads the error code of a refused one", async (context) => {
+    let body = "";
+    context.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, options: RequestInit) => {
+        if (new URL(String(input)).pathname !== "/ws") {
+            return new Response('{"token":"csrf","headerName":"X-XSRF-TOKEN"}', {headers: {"Content-Type": "application/json"}});
+        }
+        body = String(options.body);
+        assert.match(String(new Headers(options.headers).get("SOAPAction")), /processHandover/);
+        return new Response(`<Envelope><Body><HandoverResponse><ProcessId>p-1</ProcessId><Success>false</Success><HandoverResponseDetails>`
+            + `<HandoverResponseDetail><TrackingNumber>FTM-1</TrackingNumber><Success>false</Success><ErrorCode>REQUEST_REJECTED</ErrorCode></HandoverResponseDetail>`
+            + `<HandoverResponseDetail><TrackingNumber>FTM-2</TrackingNumber><Success>false</Success><ErrorCode>SCAN_REQUIRED</ErrorCode></HandoverResponseDetail>`
+            + `</HandoverResponseDetails></HandoverResponse></Body></Envelope>`, {headers: {"Content-Type": "text/xml"}});
+    });
+    const result = await new ManagerClient("https://manager.invalid").sendScans("HANDOVER",
+        {version: "1.0.0", deviceId: "TL:1", responsibleUser: "courier", departmentCode: "KT1", pairKey: "test", deviceUserType: "SUPPLIER", deviceType: "MOBILE"},
+        [{code: "FTM-1", scannedAt: "", identificationMethod: "SCANNED"}, {code: "FTM-2", scannedAt: "", identificationMethod: "MANUAL"}],
+        {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""});
+    assert.match(body, /FTM-1<\/TrackingNumber><IdentificationMethod>SCANNED</);
+    assert.match(body, /FTM-2<\/TrackingNumber><IdentificationMethod>MANUAL</);
+    assert.deepEqual(result.details.map((detail) => detail.errorCode), ["REQUEST_REJECTED", "SCAN_REQUIRED"]);
+});

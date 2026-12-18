@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {canRestoreOutboxEntry, createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
+import {canRestoreOutboxEntry, createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxAfterSend, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
 import type {HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types.ts";
 import {readSignaturePreview, signatureSvg} from "./signature.ts";
 
@@ -58,6 +58,20 @@ test("automatic queue pause lets an in-flight response finish and prevents start
     await retryQueuedEntries(queue.slice(1), {...actions, shouldPause: () => false});
     assert.deepEqual(attempted, ["A", "B"]);
     assert.equal(queue.length, 2);
+});
+
+test("a queued handover keeps only the shipments to send again, with its own signature", () => {
+    const scanned: ScanItem = {code: "PKG-2", scannedAt: "", identificationMethod: "SCANNED"};
+    const sent = {...createOutboxEntry("HANDOVER", [{code: "PKG-1", scannedAt: "", identificationMethod: "MANUAL"}, scanned],
+        {...options, recipientName: "Jan Kowalski", signature: "<svg/>"}, "timeout"), id: "sent"};
+    const other = {...createOutboxEntry("HANDOVER", [{code: "PKG-3", scannedAt: ""}], options, "timeout"), id: "other"};
+    assert.deepEqual(outboxAfterSend([sent, other], sent, [scanned]), [{...sent, items: [scanned]}, other]);
+    assert.deepEqual(outboxAfterSend([sent, other], sent, []), [other]);
+});
+
+test("a queued collect always leaves the queue, its kept shipments go back to the list", () => {
+    const sent = createOutboxEntry("COLLECT", [{code: "PKG-1", scannedAt: ""}], options, "timeout");
+    assert.deepEqual(outboxAfterSend([sent], sent, sent.items), []);
 });
 
 test("a local result handler failure never treats an acknowledged batch as a transport retry", async () => {

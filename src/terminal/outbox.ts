@@ -73,6 +73,12 @@ export const retryQueuedEntries = async (queue: OutboxEntry[], actions: {
     }
 };
 
+// Queued handovers stay in the queue with their own signature; on the list they could get another recipient's.
+export const outboxAfterSend = (outbox: OutboxEntry[], sent: OutboxEntry, kept: ScanItem[]): OutboxEntry[] =>
+    sent.mode === "HANDOVER" && kept.length
+        ? outbox.map((entry) => (entry.id === sent.id ? {...entry, items: kept} : entry))
+        : outbox.filter((entry) => entry.id !== sent.id);
+
 export const outboxOptionRows = (entry: OutboxEntry): {label: string; value: string}[] => {
     const rows: {label: string; value: string}[] = [];
     const options = entry.options;

@@ -319,3 +319,21 @@ test("a collect rejected with the whole request is described in Polish", () => {
     assert.equal(humanMessage("Shipment was not collected because another shipment in the request was rejected"),
         "Nie odebrano, bo inna przesyłka w zgłoszeniu została odrzucona");
 });
+
+test("other handover refusals are described in Polish", () => {
+    assert.equal(humanMessage("Shipment not found"), "Nie znaleziono przesyłki");
+    assert.equal(humanMessage("Recipient signature is required"), "Wymagany jest podpis odbiorcy");
+    assert.equal(humanMessage("Recipient name is required when the recipient signs"), "Podaj imię i nazwisko osoby podpisującej");
+    assert.equal(humanMessage("Recipient signature is required because the handover code could not be verified"), "Nie udało się sprawdzić kodu doręczenia, więc wymagany jest podpis odbiorcy");
+    assert.equal(humanMessage("Handover code is required"), "Wymagany jest kod doręczenia");
+    assert.equal(humanMessage("Handover code is invalid"), "Nieprawidłowy kod doręczenia");
+    assert.equal(humanMessage("Handover code has expired"), "Kod doręczenia wygasł");
+    assert.equal(humanMessage("Handover code is locked after too many attempts"), "Kod doręczenia zablokowano po zbyt wielu próbach");
+    assert.equal(humanMessage("Handover code could not be checked, try again"), "Nie udało się sprawdzić kodu doręczenia, spróbuj ponownie");
+});
+
+test("handover scan refusals are described in Polish", () => {
+    assert.equal(humanMessage("Shipment must be scanned at delivery"), "Przy doręczeniu przesyłkę trzeba zeskanować");
+    assert.equal(humanMessage("Shipment was not handed over because another shipment in the request was rejected"),
+        "Nie wydano, bo inna przesyłka w zgłoszeniu została odrzucona");
+});

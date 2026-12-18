@@ -77,7 +77,8 @@ export const buildEnvelope = (mode: ScanMode,
                 + element("RecipientName", options.recipientName.trim())
                 + element("Signature", options.signature)
                 + (registeredOffline ? element("RegisteredOffline", "true") : "")
-                + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}${element("HandoverCode", item.handoverCode?.trim())}</HandoverDetail>`).join("")
+                + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}`
+                    + `${element("IdentificationMethod", item.identificationMethod)}${element("HandoverCode", item.handoverCode?.trim())}</HandoverDetail>`).join("")
                 + `</HandoverDetails>`
                 + `</HandoverRequest>`);
         case "OUT_FOR_DELIVERY":

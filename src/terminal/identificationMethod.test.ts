@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {confirmByScan, EMPTY_ENTRY, entryMethod, notCollectedWithRequest, trackEntry} from "./identificationMethod.ts";
+import {confirmByScan, EMPTY_ENTRY, entryMethod, rejectedWithRequest, trackEntry, unscannedCodes} from "./identificationMethod.ts";
 import type {ScanItem, TerminalResult} from "./types.ts";
 
 const enter = (value: string, msPerKey: number) => [...value].reduce(
@@ -49,10 +49,15 @@ test("a cleared field starts a new entry", () => {
     assert.deepEqual(trackEntry(enter("FTM-1", 120), "", false, 5000), EMPTY_ENTRY);
 });
 
-test("only codes rejected together with the request stay for the next send", () => {
-    const result: TerminalResult = {mode: "COLLECT", processId: null, success: false, summary: null, details: [
+for (const mode of ["COLLECT", "HANDOVER"] as const) test(`only codes rejected together with the ${mode} request stay for the next send`, () => {
+    const result: TerminalResult = {mode, processId: null, success: false, summary: null, details: [
         {code: "FTM-1", success: false, message: null, errorCode: "SCAN_REQUIRED"},
         {code: "FTM-2", success: false, message: null, errorCode: "REQUEST_REJECTED"},
     ]};
-    assert.deepEqual(notCollectedWithRequest([manual, scanned], result), [scanned]);
+    assert.deepEqual(rejectedWithRequest([manual, scanned], result), [scanned]);
+});
+
+test("codes added without a scan are listed until they are scanned", () => {
+    assert.deepEqual(unscannedCodes([manual, scanned]), [manual.code]);
+    assert.deepEqual(unscannedCodes(confirmByScan([manual, scanned], manual.code, "SCANNED")), []);
 });
