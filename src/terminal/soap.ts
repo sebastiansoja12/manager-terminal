@@ -65,7 +65,8 @@ export const buildEnvelope = (mode: ScanMode,
                 `<CollectRequest xmlns="${TERMINAL_NAMESPACE}">`
                 + deviceXml("DeviceInformation", device)
                 + `<CollectDetails>`
-                + items.map((item) => `<CollectDetail>${element("TrackingNumber", item.code)}</CollectDetail>`).join("")
+                + items.map((item) => `<CollectDetail>${element("TrackingNumber", item.code)}`
+                    + `${item.identificationMethod ? element("IdentificationMethod", item.identificationMethod) : ""}</CollectDetail>`).join("")
                 + `</CollectDetails>`
                 + `</CollectRequest>`);
         case "HANDOVER":
@@ -205,6 +206,7 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
             code: text(detail, "TrackingNumber") || "",
             success: text(detail, "Success") === "true",
             message: text(detail, "ErrorMessage"),
+            ...(text(detail, "ErrorCode") ? {errorCode: text(detail, "ErrorCode") as string} : {}),
         }));
         return {
             mode,

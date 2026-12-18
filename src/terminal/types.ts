@@ -10,9 +10,12 @@ export type DeviceInformation = {
     deviceType: string;
 };
 
+export type IdentificationMethod = "SCANNED" | "MANUAL";
+
 export type ScanItem = {
     code: string;
     scannedAt: string;
+    identificationMethod?: IdentificationMethod;
     returnToken?: string;
     handoverCode?: string;
     originalCode?: string | null;
@@ -30,6 +33,7 @@ export type ResultDetail = {
     code: string;
     success: boolean;
     message: string | null;
+    errorCode?: string;
     newTrackingNumber?: string | null;
 };
 

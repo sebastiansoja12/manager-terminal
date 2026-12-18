@@ -26,6 +26,15 @@ test("collect envelope contains device and tracking numbers with escaped values"
     assert.match(xml, /<CollectDetail><TrackingNumber>FTM-1<\/TrackingNumber><\/CollectDetail><CollectDetail><TrackingNumber>FTM-2/);
 });
 
+test("collect envelope tells how each shipment was identified", () => {
+    const xml = buildEnvelope("COLLECT", device, [
+        {code: "FTM-1", scannedAt: "", identificationMethod: "SCANNED"},
+        {code: "FTM-2", scannedAt: "", identificationMethod: "MANUAL"},
+    ], options);
+    assert.match(xml, /<TrackingNumber>FTM-1<\/TrackingNumber><IdentificationMethod>SCANNED<\/IdentificationMethod><\/CollectDetail>/);
+    assert.match(xml, /<TrackingNumber>FTM-2<\/TrackingNumber><IdentificationMethod>MANUAL<\/IdentificationMethod><\/CollectDetail>/);
+});
+
 test("reject envelope follows RejectRequest element order from XSD", () => {
     const xml = buildEnvelope("REJECT", device, [{code: "PL0000000001", scannedAt: ""}], options);
     assert.match(xml, /<RejectRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);
@@ -237,4 +246,12 @@ test("return envelope carries each item's own token and falls back to the option
         {code: "FTM-3", scannedAt: ""},
     ], options);
     assert.deepEqual([...xml.matchAll(/<ReturnToken>([^<]*)<\/ReturnToken>/g)].map((match) => match[1]), ["111111", "222222", "12345"]);
+});
+
+test("a collect rejection keeps its error code", () => {
+    const result = parseEnvelope("COLLECT", wrap(
+        `<CollectResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-9</ProcessId><Success>false</Success><CollectResponseDetails>`
+        + `<CollectResponseDetail><TrackingNumber>FTM-1</TrackingNumber><Success>false</Success><ErrorCode>SCAN_REQUIRED</ErrorCode>`
+        + `<ErrorMessage>Shipment must be scanned at pickup</ErrorMessage></CollectResponseDetail></CollectResponseDetails></CollectResponse>`));
+    assert.deepEqual(result.details, [{code: "FTM-1", success: false, message: "Shipment must be scanned at pickup", errorCode: "SCAN_REQUIRED"}]);
 });

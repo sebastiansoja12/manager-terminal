@@ -103,6 +103,9 @@ export const parcelCount = (count: number) => `${count} ${plural(count, "paczka"
 const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Shipment with tracking number (.+) not found$/i, (match) => `Nie znaleziono przesyłki ${match[1]}`],
     [/^Shipment was not found$/i, () => "Nie znaleziono przesyłki"],
+    [/^Tracking number is required$/i, () => "Brak numeru przesyłki"],
+    [/^Shipment must be scanned at pickup$/i, () => "Przy odbiorze przesyłkę trzeba zeskanować"],
+    [/^Shipment was not collected because another shipment in the request was rejected$/i, () => "Nie odebrano, bo inna przesyłka w zgłoszeniu została odrzucona"],
     [/^Tracking number is duplicated in request$/i, () => "Numer zeskanowano więcej niż raz"],
     [/^Shipment cannot be collected from status (\w+)$/i, (match) => `Nie można odebrać przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
     [/^Shipment cannot be handed over$/i, () => "Nie można wydać tej przesyłki"],

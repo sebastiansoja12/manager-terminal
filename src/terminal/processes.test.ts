@@ -173,6 +173,8 @@ test("marks processes without a response as pending and unknown requests as othe
 test("translates known backend messages and keeps unknown ones", () => {
     assert.equal(humanMessage("Invalid device pair key"), "Urządzenie nie jest sparowane z managerem");
     assert.equal(humanMessage("Tracking number is duplicated in request"), "Numer zeskanowano więcej niż raz");
+    assert.equal(humanMessage("Tracking number is required"), "Brak numeru przesyłki");
+    assert.equal(humanMessage("Shipment must be scanned at pickup"), "Przy odbiorze przesyłkę trzeba zeskanować");
     assert.equal(humanMessage("Coś innego"), "Coś innego");
     assert.equal(humanMessage("  "), null);
 });
@@ -311,4 +313,9 @@ test("summarizes a typed MissedRequest log", () => {
     assert.equal(summary.title, "Nieobecny odbiorca");
     assert.equal(summary.outcome, "SUCCESS");
     assert.equal(summary.parcels[0].trackingNumber, "FTM-13");
+});
+
+test("a collect rejected with the whole request is described in Polish", () => {
+    assert.equal(humanMessage("Shipment was not collected because another shipment in the request was rejected"),
+        "Nie odebrano, bo inna przesyłka w zgłoszeniu została odrzucona");
 });
