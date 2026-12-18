@@ -5,11 +5,11 @@ import React, {createContext, useCallback, useContext, useEffect, useMemo, useRe
 import {AppState, Platform} from "react-native";
 import {ApiError, CurrentUser, DeviceAssignmentMode, DeviceHeartbeat, ManagerClient, ManagerDevice, normalizeServerUrl} from "../api/client";
 import {formatActivationCode, isDeviceCredentialFault} from "../terminal/activation";
-import {createOutboxEntry, isScanQueued, isTransientSendError, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
+import {createOutboxEntry, isScanQueued, isTransientSendError, outboxAfterSend, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
 import {canQueueHandover, handoverItemsForSend, HANDOVER_OFFLINE_MESSAGE, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, settleHeldHandover, setHandoverCode as withHandoverCode} from "../terminal/handoverCode";
 import {addReturnPickup as withReturnPickup} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
-import {confirmByScan, notCollectedWithRequest} from "../terminal/identificationMethod";
+import {confirmByScan, rejectedWithRequest} from "../terminal/identificationMethod";
 import {modeIsSingleScan} from "../terminal/soap";
 import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
@@ -542,7 +542,9 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 keptCodes = keptHandoverCodes(items, result);
                 setPending((current) => ({...current, HANDOVER: keepRefusedHandovers(current.HANDOVER, items, result)}));
             } else {
-                const kept = new Set(notCollectedWithRequest(items, result).map((item) => item.code));
+                const kept = new Set(rejectedWithRequest(items, result).map((item) => item.code));
+                // The recipient has already signed, so the signature stays with the shipments to send again.
+                if (mode === "HANDOVER") { keptCodes = [...kept]; }
                 setPending((current) => ({...current, [mode]: current[mode].filter((item) => !sentCodes.has(item.code) || kept.has(item.code))}));
             }
             storeHeldHandover(heldAfterSend(mode, heldHandoverRef.current, keptCodes));
@@ -584,9 +586,9 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 send: (entry) => client.sendScans(entry.mode, information, entry.items, entry.options, true),
                 sent: (entry, result) => {
                     setConnection("online");
-                    updateOutbox((current) => current.filter((item) => item.id !== entry.id));
-                    const kept = notCollectedWithRequest(entry.items, result);
-                    if (kept.length) {
+                    const kept = rejectedWithRequest(entry.items, result);
+                    updateOutbox((current) => outboxAfterSend(current, entry, kept));
+                    if (entry.mode === "COLLECT" && kept.length) {
                         setPending((current) => ({...current, COLLECT: [
                             ...kept.filter((item) => !current.COLLECT.some((other) => other.code === item.code)), ...current.COLLECT]}));
                     }

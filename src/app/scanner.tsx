@@ -5,7 +5,8 @@ import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
 import {handoverCodeError} from "../terminal/handoverCode";
-import {EMPTY_ENTRY, entryMethod, trackEntry} from "../terminal/identificationMethod";
+import {EMPTY_ENTRY, entryMethod, trackEntry, unscannedCodes} from "../terminal/identificationMethod";
+import {humanMessage} from "../terminal/processes";
 import {normalizeReturnToken} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
 import {isDeviceCredentialFault, isOperatorSessionFault} from "../terminal/activation";
@@ -248,6 +249,10 @@ export default function ScannerScreen() {
     const validationError = (): string | null => {
         if (!items.length) {
             return "Lista jest pusta — zeskanuj co najmniej jeden kod.";
+        }
+        const unscanned = scanRequired && SETTINGS_MODES.includes(mode) ? unscannedCodes(items) : [];
+        if (unscanned.length) {
+            return `Wymagane skanowanie — zeskanuj: ${unscanned.join(", ")}.`;
         }
         if (mode === "REJECT" && !options.rejectReason.trim()) {
             return "Podaj powód odmowy.";
@@ -497,7 +502,7 @@ export default function ScannerScreen() {
                                       color={detail.success ? colors.successText : colors.dangerText} strokeWidth={3}/>
                                 <View style={styles.flex}>
                                     <Text style={styles.itemCode}>{detail.code || "—"}</Text>
-                                    {detail.message ? <Text style={styles.itemMeta}>{detail.message}</Text> : null}
+                                    {detail.message ? <Text style={styles.itemMeta}>{humanMessage(detail.message)}</Text> : null}
                                 </View>
                             </View>
                         ))}
