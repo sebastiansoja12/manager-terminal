@@ -9,7 +9,7 @@ import {createOutboxEntry, isScanQueued, isTransientSendError, outboxAfterSend, 
 import {canQueueHandover, handoverItemsForSend, HANDOVER_OFFLINE_MESSAGE, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, settleHeldHandover, setHandoverCode as withHandoverCode} from "../terminal/handoverCode";
 import {addReturnPickup as withReturnPickup} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
-import {confirmByScan, rejectedWithRequest} from "../terminal/identificationMethod";
+import {confirmByScan, refusedWithoutScan, rejectedWithRequest} from "../terminal/identificationMethod";
 import {modeIsSingleScan} from "../terminal/soap";
 import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
@@ -587,7 +587,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 sent: (entry, result) => {
                     setConnection("online");
                     const kept = rejectedWithRequest(entry.items, result);
-                    updateOutbox((current) => outboxAfterSend(current, entry, kept));
+                    updateOutbox((current) => outboxAfterSend(current, entry, kept, refusedWithoutScan(entry.items, result)));
                     if (entry.mode === "COLLECT" && kept.length) {
                         setPending((current) => ({...current, COLLECT: [
                             ...kept.filter((item) => !current.COLLECT.some((other) => other.code === item.code)), ...current.COLLECT]}));

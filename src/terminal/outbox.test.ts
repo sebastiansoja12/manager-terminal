@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {canRestoreOutboxEntry, createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxAfterSend, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries} from "./outbox.ts";
+import {canRestoreOutboxEntry, createOutboxEntry, dayStats, filterLocalOperations, historyStatus, isScanQueued, isTransientSendError, outboxAfterSend, outboxItemCount, outboxOptionRows, outboxReport, readOutboxPause, restoreOutboxBatch, retryableEntries, retryQueuedEntries, SCAN_REQUIRED_MESSAGE} from "./outbox.ts";
 import type {HistoryEntry, ScanItem, ScanMode, ScanOptions, TerminalResult} from "./types.ts";
 import {readSignaturePreview, signatureSvg} from "./signature.ts";
 
@@ -65,13 +65,24 @@ test("a queued handover keeps only the shipments to send again, with its own sig
     const sent = {...createOutboxEntry("HANDOVER", [{code: "PKG-1", scannedAt: "", identificationMethod: "MANUAL"}, scanned],
         {...options, recipientName: "Jan Kowalski", signature: "<svg/>"}, "timeout"), id: "sent"};
     const other = {...createOutboxEntry("HANDOVER", [{code: "PKG-3", scannedAt: ""}], options, "timeout"), id: "other"};
-    assert.deepEqual(outboxAfterSend([sent, other], sent, [scanned]), [{...sent, items: [scanned]}, other]);
-    assert.deepEqual(outboxAfterSend([sent, other], sent, []), [other]);
+    assert.deepEqual(outboxAfterSend([sent, other], sent, [scanned], []), [{...sent, items: [scanned]}, other]);
+    assert.deepEqual(outboxAfterSend([sent, other], sent, [], []), [other]);
+});
+
+test("a queued handover refused without a scan stays blocked with its signature", () => {
+    const manual: ScanItem = {code: "PKG-1", scannedAt: "", identificationMethod: "MANUAL"};
+    const scanned: ScanItem = {code: "PKG-2", scannedAt: "", identificationMethod: "SCANNED"};
+    const sent = createOutboxEntry("HANDOVER", [manual, scanned], {...options, recipientName: "Jan Kowalski", signature: "<svg/>"}, "timeout");
+    const refused = {...sent, items: [manual], blocked: true, lastError: SCAN_REQUIRED_MESSAGE};
+    assert.deepEqual(outboxAfterSend([sent], sent, [], [manual]), [refused]);
+    assert.deepEqual(outboxAfterSend([sent], sent, [scanned], [manual]),
+        [{...sent, items: [scanned]}, {...refused, id: `${sent.id}-unscanned`}]);
+    assert.deepEqual(retryableEntries(outboxAfterSend([sent], sent, [scanned], [manual])), [{...sent, items: [scanned]}]);
 });
 
 test("a queued collect always leaves the queue, its kept shipments go back to the list", () => {
     const sent = createOutboxEntry("COLLECT", [{code: "PKG-1", scannedAt: ""}], options, "timeout");
-    assert.deepEqual(outboxAfterSend([sent], sent, sent.items), []);
+    assert.deepEqual(outboxAfterSend([sent], sent, sent.items, []), []);
 });
 
 test("a local result handler failure never treats an acknowledged batch as a transport retry", async () => {

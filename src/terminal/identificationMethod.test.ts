@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {confirmByScan, EMPTY_ENTRY, entryMethod, rejectedWithRequest, trackEntry, unscannedCodes} from "./identificationMethod.ts";
+import {confirmByScan, EMPTY_ENTRY, entryMethod, refusedWithoutScan, rejectedWithRequest, trackEntry, unscannedCodes} from "./identificationMethod.ts";
 import type {ScanItem, TerminalResult} from "./types.ts";
 
 const enter = (value: string, msPerKey: number) => [...value].reduce(
@@ -55,6 +55,7 @@ for (const mode of ["COLLECT", "HANDOVER"] as const) test(`only codes rejected t
         {code: "FTM-2", success: false, message: null, errorCode: "REQUEST_REJECTED"},
     ]};
     assert.deepEqual(rejectedWithRequest([manual, scanned], result), [scanned]);
+    assert.deepEqual(refusedWithoutScan([manual, scanned], result), [manual]);
 });
 
 test("codes added without a scan are listed until they are scanned", () => {

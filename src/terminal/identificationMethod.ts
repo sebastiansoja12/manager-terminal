@@ -30,5 +30,9 @@ export const rejectedWithRequest = (sent: ScanItem[], result: TerminalResult): S
     sent.filter((item) =>
         result.details.some((detail) => detail.code === item.code && detail.errorCode === "REQUEST_REJECTED"));
 
+export const refusedWithoutScan = (sent: ScanItem[], result: TerminalResult): ScanItem[] =>
+    sent.filter((item) =>
+        result.details.some((detail) => detail.code === item.code && detail.errorCode === "SCAN_REQUIRED"));
+
 export const unscannedCodes = (items: ScanItem[]): string[] =>
     items.filter((item) => item.identificationMethod === "MANUAL").map((item) => item.code);

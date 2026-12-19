@@ -15,6 +15,8 @@ export type OutboxEntry = {
     blocked: boolean;
 };
 
+export const SCAN_REQUIRED_MESSAGE = "Wydanie odrzucone: przesyłka wymaga skanu.";
+
 export const RETRY_INTERVAL_MS = 30_000;
 
 type ErrorWithStatus = {status?: unknown; name?: unknown};
@@ -74,10 +76,14 @@ export const retryQueuedEntries = async (queue: OutboxEntry[], actions: {
 };
 
 // Queued handovers stay in the queue with their own signature; on the list they could get another recipient's.
-export const outboxAfterSend = (outbox: OutboxEntry[], sent: OutboxEntry, kept: ScanItem[]): OutboxEntry[] =>
-    sent.mode === "HANDOVER" && kept.length
-        ? outbox.map((entry) => (entry.id === sent.id ? {...entry, items: kept} : entry))
-        : outbox.filter((entry) => entry.id !== sent.id);
+export const outboxAfterSend = (outbox: OutboxEntry[], sent: OutboxEntry, kept: ScanItem[], unscanned: ScanItem[]): OutboxEntry[] =>
+    outbox.flatMap((entry) => {
+        if (entry.id !== sent.id) { return [entry]; }
+        if (sent.mode !== "HANDOVER") { return []; }
+        // The shipment is already with the recipient, so only the courier may decide to drop it.
+        const refused = {...entry, id: kept.length ? `${entry.id}-unscanned` : entry.id, items: unscanned, blocked: true, lastError: SCAN_REQUIRED_MESSAGE};
+        return [...(kept.length ? [{...entry, items: kept}] : []), ...(unscanned.length ? [refused] : [])];
+    });
 
 export const outboxOptionRows = (entry: OutboxEntry): {label: string; value: string}[] => {
     const rows: {label: string; value: string}[] = [];
