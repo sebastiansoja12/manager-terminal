@@ -4,7 +4,7 @@ import React, {useEffect, useRef, useState} from "react";
 import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View} from "react-native";
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
-import {handoverCodeError} from "../terminal/handoverCode";
+import {handoverCodeError, recipientConfirmed} from "../terminal/handoverCode";
 import {EMPTY_ENTRY, entryMethod, trackEntry, unscannedCodes} from "../terminal/identificationMethod";
 import {humanMessage} from "../terminal/processes";
 import {normalizeReturnToken} from "../terminal/returnPickup";
@@ -260,8 +260,8 @@ export default function ScannerScreen() {
         if (mode === "RETURN" && items.some((item) => !item.returnToken)) {
             return "Podaj token zwrotu dla każdej paczki.";
         }
-        if (handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? ""))) {
-            return "Popraw kod doręczenia przy zaznaczonych przesyłkach.";
+        if (handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? "", recipientConfirmed(options)))) {
+            return "Uzupełnij lub popraw kod doręczenia przy zaznaczonych przesyłkach.";
         }
         if (signatureRequired && !options.signature) {
             return "Wymagany jest podpis odbiorcy — włączono to w Twoich ustawieniach.";
@@ -282,7 +282,7 @@ export default function ScannerScreen() {
     const submit = async () => {
         const error = validationError();
         if (error) {
-            setHandoverCodeErrorsShown(handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? "")));
+            setHandoverCodeErrorsShown(handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? "", recipientConfirmed(options))));
             setFeedback({tone: "warning", title: "Nie można wysłać", description: error});
             haptic("warning");
             return;
@@ -533,7 +533,7 @@ export default function ScannerScreen() {
                 ) : (
                     <View style={styles.list}>
                         {items.map((item, index) => {
-                            const codeError = handoverCodeError(item.handoverCode ?? "");
+                            const codeError = handoverCodeError(item.handoverCode ?? "", recipientConfirmed(options));
                             return (
                             <View key={item.code} style={[styles.item, index === 0 && styles.itemLatest, index > 0 && styles.itemDivider]}>
                                 <View style={[styles.itemDot, index === 0 && {backgroundColor: colors.success}]}/>
@@ -542,8 +542,8 @@ export default function ScannerScreen() {
                                     <Text style={styles.itemMeta}>{formatTime(item.scannedAt)}</Text>
                                     {handoverCodeField ? (
                                         <>
-                                            <Field label="Kod doręczenia" value={item.handoverCode ?? ""} onChangeText={(value) => setHandoverCode(item.code, value)}
-                                                   keyboardType="number-pad" maxLength={6} placeholder="6 cyfr (opcjonalnie)"/>
+                                            <Field label="Kod doręczenia *" value={item.handoverCode ?? ""} onChangeText={(value) => setHandoverCode(item.code, value)}
+                                                   keyboardType="number-pad" maxLength={6} placeholder="6 cyfr"/>
                                             {handoverCodeErrorsShown && codeError
                                                 ? <Text style={styles.tokenError} accessibilityRole="alert">{codeError}</Text> : null}
                                         </>

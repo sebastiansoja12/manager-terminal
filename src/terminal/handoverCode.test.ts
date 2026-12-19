@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {canQueueHandover, handoverCodeError, HANDOVER_OFFLINE_MESSAGE, handoverItemsForSend, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, setHandoverCode, settleHeldHandover, signatureHeldForCorrection} from "./handoverCode.ts";
+import {canQueueHandover, handoverCodeError, HANDOVER_OFFLINE_MESSAGE, handoverItemsForSend, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, recipientConfirmed, setHandoverCode, settleHeldHandover, signatureHeldForCorrection} from "./handoverCode.ts";
 import type {ScanItem, ScanOptions, TerminalResult} from "./types.ts";
 
 const options: ScanOptions = {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""};
@@ -8,13 +8,26 @@ const item = (code: string, handoverCode?: string): ScanItem => ({code, scannedA
 const result = (details: {code: string; success: boolean; message: string | null}[]): TerminalResult =>
     ({mode: "HANDOVER", processId: "P-1", success: details.every((detail) => detail.success), details, summary: null});
 
-test("handoverCodeError accepts an empty code and exactly six digits", () => {
-    assert.equal(handoverCodeError(""), null);
-    assert.equal(handoverCodeError("  "), null);
-    assert.equal(handoverCodeError("012345"), null);
-    assert.equal(handoverCodeError(" 012345 "), null);
+test("handoverCodeError requires a code unless the recipient confirmed the handover", () => {
+    for (const raw of ["", "  "]) {
+        assert.equal(handoverCodeError(raw, false), "Podaj kod doręczenia. Jeśli odbiorca go nie ma, pobierz podpis i nazwisko.");
+        assert.equal(handoverCodeError(raw, true), null);
+    }
+});
+
+test("recipientConfirmed needs both the signature and the recipient name", () => {
+    assert.equal(recipientConfirmed(options), false);
+    assert.equal(recipientConfirmed({...options, signature: "<svg/>", recipientName: " "}), false);
+    assert.equal(recipientConfirmed({...options, recipientName: "Jan Kowalski"}), false);
+    assert.equal(recipientConfirmed({...options, signature: "<svg/>", recipientName: "Jan Kowalski"}), true);
+});
+
+test("handoverCodeError accepts exactly six digits", () => {
+    assert.equal(handoverCodeError("012345", false), null);
+    assert.equal(handoverCodeError(" 012345 ", false), null);
     for (const raw of ["12345", "1234567", "12a456", "12 456"]) {
-        assert.equal(handoverCodeError(raw), "Kod doręczenia musi mieć 6 cyfr.");
+        assert.equal(handoverCodeError(raw, false), "Kod doręczenia musi mieć 6 cyfr.");
+        assert.equal(handoverCodeError(raw, true), "Kod doręczenia musi mieć 6 cyfr.");
     }
 });
 

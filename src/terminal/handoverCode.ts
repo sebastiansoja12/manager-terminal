@@ -4,13 +4,19 @@ export const HANDOVER_OFFLINE_MESSAGE = "Brak połączenia. Pobierz podpis i naz
 
 const REJECTED_CODE_MESSAGES = ["Handover code is invalid", "Handover code has expired"];
 
-export const handoverCodeError = (raw: string): string | null => {
+export const recipientConfirmed = (options: ScanOptions): boolean =>
+    Boolean(options.signature && options.recipientName.trim());
+
+export const handoverCodeError = (raw: string, confirmedByRecipient: boolean): string | null => {
     const code = raw.trim();
-    return !code || /^\d{6}$/.test(code) ? null : "Kod doręczenia musi mieć 6 cyfr.";
+    if (!code) {
+        return confirmedByRecipient ? null : "Podaj kod doręczenia. Jeśli odbiorca go nie ma, pobierz podpis i nazwisko.";
+    }
+    return /^\d{6}$/.test(code) ? null : "Kod doręczenia musi mieć 6 cyfr.";
 };
 
 export const canQueueHandover = (options: ScanOptions, codeRequired: boolean): boolean =>
-    !codeRequired || Boolean(options.signature && options.recipientName.trim());
+    !codeRequired || recipientConfirmed(options);
 
 export const setHandoverCode = (items: ScanItem[], code: string, handoverCode: string): ScanItem[] =>
     items.map((item) => {
