@@ -194,7 +194,7 @@ function IncidentWorkspace({client, userId, incidentId, draftKey}: {client: Mana
         } finally { if (focused.current && current === generation.current) { setOpening(false); } }
     };
 
-    return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
+    return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
         <Text selectable style={styles.code}>Zgłoszenie #{incidentId}</Text>
         <Button label={needsReview ? "Odśwież historię przed ponowieniem" : "Odśwież zgłoszenie"} icon="refresh" variant="secondary" loading={loading} disabled={saving || draftPending}
             onPress={() => { void load(draftReadyRef.current); }}/>

@@ -4,6 +4,7 @@ import React from "react";
 import {SafeAreaProvider} from "react-native-safe-area-context";
 import {TerminalProvider} from "../state/TerminalContext";
 import {TrackingProvider} from "../state/TrackingContext";
+import {KeyboardSafeScreen} from "../ui/KeyboardSafeScreen";
 import {colors} from "../ui/theme";
 
 export default function RootLayout() {
@@ -13,6 +14,7 @@ export default function RootLayout() {
                 <TrackingProvider>
                     <StatusBar style="dark"/>
                     <Stack
+                        screenLayout={({children}) => <KeyboardSafeScreen>{children}</KeyboardSafeScreen>}
                         screenOptions={{
                             headerStyle: {backgroundColor: colors.surface},
                             headerShadowVisible: false,

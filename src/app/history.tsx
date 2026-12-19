@@ -197,7 +197,7 @@ export default function HistoryScreen() {
 
     return (
         <View style={styles.root}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
                 <View style={styles.searchRow}><View style={styles.searchInput}><Field label="Szukaj w historii i kolejce" hideLabel icon="search" placeholder="Numer kodu, proces lub komunikat" value={query} onChangeText={setQuery}/></View>
                 <IconButton icon={camera ? "close" : "camera"} label={camera ? "Zamknij aparat" : "Skanuj kod do wyszukania"} size={50} onPress={() => setCamera((value) => !value)}/></View>
                 {camera ? <BarcodeCamera height={160} onScan={(code) => { setQuery(code.trim()); setCamera(false); }}/> : null}

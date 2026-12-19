@@ -119,7 +119,7 @@ function ProcessWorkspace({client, processId}: {client: ManagerClient; processId
     const visible = filterProcessParcels(process.parcels, query, filter);
 
     return (
-        <ScrollView style={styles.root} contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.root} contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             <Stack.Screen options={{title: meta?.label || "Operacja"}}/>
             <Button label="Odśwież wynik procesu" icon="refresh" variant="secondary" loading={refreshing} onPress={retry}/>
             {error ? <Banner tone="warning" title="Nie odświeżono wyniku" description={`${error}. Pokazujemy ostatnio odczytany wynik.`}/> : null}

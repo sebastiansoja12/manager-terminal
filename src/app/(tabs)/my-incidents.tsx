@@ -85,7 +85,7 @@ function MyIncidentsWorkspace({client, userId}: {client: ManagerClient; userId: 
         }
     };
 
-    return <FlatList data={visible} keyExtractor={(incident) => String(incident.incidentId.value)} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(incident) => String(incident.incidentId.value)} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); }} tintColor={colors.primary}/>}
         ListHeaderComponent={<View style={styles.header}>

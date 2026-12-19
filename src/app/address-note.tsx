@@ -96,7 +96,7 @@ function NoteEditor({address, noteKey}: {address: RouteAddress; noteKey: string}
         if (Platform.OS === "web") { if (window.confirm(message)) { action(); } }
         else { Alert.alert("Odczytać zapis ponownie?", message, [{text: "Anuluj", style: "cancel"}, {text: "Odczytaj", onPress: action}]); }
     };
-    return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
+    return <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
         <Card><Pill label="Wskazówki do adresu"/><Text selectable style={styles.address}>{routeAddress(address)}</Text><Text style={styles.hint}>Tylko na tym terminalu, dla Twojego konta i tego serwera. Dostępne także przy kolejnych dostawach pod ten sam adres.</Text></Card>
         {loading ? <ActivityIndicator color={colors.primary}/> : null}
         {readError ? <Banner tone="danger" title="Nie odczytano wskazówek" description={readError} action={{label: "Ponów odczyt", onPress: reload}}/> : null}

@@ -353,7 +353,7 @@ export default function ScannerScreen() {
                     </Pressable>
                 ),
             }}/>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
                 <Disclosure title="Zmień operację" hint={`Teraz: ${meta.label}`}>
                 <View style={styles.modeChoices}>
                     {MODES.map((entry) => {

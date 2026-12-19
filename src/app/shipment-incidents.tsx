@@ -193,7 +193,7 @@ function IncidentWorkspace({client, trackingNumber, initialCategory}: {client: M
     };
 
     return (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
             <Text selectable style={styles.code}>{trackingNumber}</Text>
             <Button label="Odśwież zgłoszenia" icon="refresh" variant="secondary" onPress={refresh} loading={loading} disabled={saving || cameraOpen}/>
             {feedback ? <Banner {...feedback}/> : null}

@@ -164,7 +164,7 @@ function BatchWorkspace({client, storageKey}: {client: ManagerClient; storageKey
     const summary = batchLookupSummary(rows);
     const visible = useMemo(() => filterBatchParcels(rows, {query, status: filter, department}), [rows, query, filter, department]);
     const departments = useMemo(() => batchDepartmentCounts(rows), [rows]);
-    return <FlatList data={visible} keyExtractor={(row) => row.code} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(row) => row.code} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         ListHeaderComponent={<View style={styles.group}>
             {readError ? <>

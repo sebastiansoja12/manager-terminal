@@ -254,7 +254,7 @@ function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: Man
 
     return (
         <View style={styles.root}>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
                 <View style={styles.searchRow}>
                     <View style={styles.searchInput}>
                         <Field

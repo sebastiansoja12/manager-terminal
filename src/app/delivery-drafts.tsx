@@ -66,7 +66,7 @@ function DraftWorkspace({serverUrl, userId, initialKind, initialReview}: {server
             return !term || values.some((text) => text.toLocaleLowerCase("pl-PL").includes(term));
         });
     }, [drafts, query, kind, reviewOnly]);
-    return <FlatList data={visible} keyExtractor={(item) => `${item.kind}.${item.id}`} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(item) => `${item.kind}.${item.id}`} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         ListHeaderComponent={<View style={styles.group}>
             <SectionLabel>{`Robocze notatki (${visible.length}/${drafts.length})`}</SectionLabel>

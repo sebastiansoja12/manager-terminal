@@ -80,7 +80,7 @@ function PalletWorkspace({client, initialCode}: {client: ManagerClient; initialC
         return contents.filter((item) => !term || item.shipmentId.includes(term) || item.trackingNumber?.toUpperCase().replace(/\s+/g, "").includes(term));
     }, [contents, query]);
     const failed = contents.filter((item) => item.error).length;
-    return <FlatList data={visible} keyExtractor={(item) => item.shipmentId} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(item) => item.shipmentId} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         ListHeaderComponent={<View style={styles.contentGroup}>
             <Card>

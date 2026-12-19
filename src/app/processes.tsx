@@ -136,7 +136,7 @@ function ProcessesWorkspace({client, initialCode}: {client: ManagerClient; initi
         <View style={styles.root}>
             <FlatList
                 data={visible}
-                keyboardShouldPersistTaps="handled"
+                keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
                 ListHeaderComponent={<View style={styles.header}>
                     <Field label="Szukaj w odczytanych procesach" icon="search" placeholder="Numer paczki, nowy numer, proces lub komunikat"
                         value={query} onChangeText={setQuery} onSubmitEditing={() => Keyboard.dismiss()} returnKeyType="search"/>

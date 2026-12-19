@@ -208,7 +208,7 @@ function PalletCheck({client, storageKey, initialCode}: {client: ManagerClient; 
     const summary = manifest ? palletCheckSummary(manifest, draft.codes) : null;
 
     return (
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}>
             {readError ? <>
                 <Banner tone="danger" title="Nie odczytano kontroli palety" description={readError} action={{label: "Ponów odczyt", onPress: () => { void restore(); }}}/>
                 <Button label="Rozpocznij pustą kontrolę" variant="ghost" disabled={busy} onPress={clearUnreadableDraft}/>

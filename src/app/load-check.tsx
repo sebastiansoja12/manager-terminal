@@ -265,7 +265,7 @@ function LoadCheck({client, storageKey}: {client: ManagerClient; storageKey: str
     return (
         <View style={styles.root}>
         <Stack.Screen options={{headerRight: () => <IconButton icon="refresh" label="Odśwież dostawy" disabled={checking > 0 || loading} onPress={() => refresh()}/>}}/>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.content, {paddingBottom: spacing.xl}]}>
+        <ScrollView keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets contentContainerStyle={[styles.content, {paddingBottom: spacing.xl}]}>
             <Text style={styles.hint}>Zeskanuj paczki do auta. Porównamy je z przypisanymi dostawami; palety sprawdzisz osobno.</Text>
             {saveError ? <Banner tone="danger" title="Skany nie zostały zapisane na urządzeniu"
                 description="Są dostępne na tym ekranie. Ponów zapis przed wyjściem; po zamknięciu aplikacji mogą zniknąć."

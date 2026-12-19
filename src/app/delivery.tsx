@@ -274,7 +274,7 @@ function DeliveryWorkspace({client, deliveryId, draftKey}: {client: ManagerClien
 
     return (
         <ScrollView style={styles.root} contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
-                    keyboardShouldPersistTaps="handled">
+                    keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
             <Stack.Screen options={{title: displayNumber || "Dostawa", headerRight: () => <IconButton icon="refresh" label="Odśwież dostawę" disabled={refreshing || saving !== null} onPress={retry}/>}}/>
 
             {error ? <Banner tone="danger" title="Nie odświeżono dostawy" description={error}/> : null}

@@ -238,7 +238,7 @@ function DeliveriesWorkspace({client, initialFilter, pickupPointId, pointName}: 
                         </View>
                     ) : null}
                 </View>}
-                keyboardShouldPersistTaps="handled"
+                keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
                 data={visible}
                 keyExtractor={(item) => item.id}
                 renderItem={({item}) => (

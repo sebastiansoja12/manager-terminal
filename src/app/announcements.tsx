@@ -81,7 +81,7 @@ function CommunicationsWorkspace({client, readsKey}: {client: ManagerClient; rea
     };
     const visible = useMemo(() => filterAnnouncements(notices || [], reads, query, view === "UNREAD"), [notices, reads, query, view]);
     const unreadCount = notices !== null && reads !== null ? notices.filter((notice) => !announcementIsRead(notice, reads)).length : null;
-    return <FlatList data={visible} keyExtractor={(notice) => notice.id} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(notice) => notice.id} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         ListHeaderComponent={<View style={styles.group}>
             <SectionLabel>Stan prac serwisowych</SectionLabel>

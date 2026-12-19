@@ -217,7 +217,7 @@ function PickupPointsWorkspace({client, initialQuery, favoriteKey, cacheKey}: {c
                 renderItem={({item}) => <PointRow point={item.point} distance={item.distanceMeters} favorite={favorites.includes(pickupPointId(item.point))}
                     favoritesReady={favoritesReady} onFavorite={() => toggleFavorite(pickupPointId(item.point))}/>}
                 contentContainerStyle={[styles.list, {paddingBottom: insets.bottom + spacing.lg}]}
-                keyboardShouldPersistTaps="handled"
+                keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
                 refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}
                 ListHeaderComponent={<View>
                     <View style={styles.filters}>

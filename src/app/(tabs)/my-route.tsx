@@ -181,7 +181,7 @@ function RouteWorkspace({client, orderKey, cacheKey, initialCode}: {client: Mana
     };
 
     return <FlatList
-        data={visible} keyboardShouldPersistTaps="handled" keyExtractor={(stop) => stop.id}
+        data={visible} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets keyExtractor={(stop) => stop.id}
         contentContainerStyle={[styles.content, {paddingBottom: spacing.xl}]}
         refreshControl={<RefreshControl refreshing={loading} onRefresh={() => { void load(); }} tintColor={colors.primary}/>}
         ListHeaderComponent={<View style={styles.header}>

@@ -88,7 +88,7 @@ export default function ChatScreen() {
                         <UserRow user={item} ownDepartment={departmentCode !== null && item.departmentCode === departmentCode}/>
                     )}
                     contentContainerStyle={[styles.list, {paddingBottom: insets.bottom + spacing.lg}]}
-                    keyboardShouldPersistTaps="handled"
+                    keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
                     refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary}/>}
                     ListEmptyComponent={error ? undefined : (
                         <Text style={styles.empty}>{query.trim() ? "Nikt nie pasuje do wyszukiwania." : "Brak innych osób w organizacji."}</Text>

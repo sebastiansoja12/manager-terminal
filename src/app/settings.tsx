@@ -437,7 +437,7 @@ export default function SettingsScreen() {
                     );
                 })}
             </ScrollView>
-            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
                 {conflict ? (
                     <Card style={styles.conflict}>
                         <Banner tone="warning" title="Ustawienia zmieniły się w międzyczasie"

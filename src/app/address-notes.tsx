@@ -39,7 +39,7 @@ function NotesWorkspace({serverUrl, userId}: {serverUrl: string; userId: string 
         return () => { focused.current = false; generation.current++; };
     }, [load]));
     const visible = useMemo(() => filterAddressNotes(notes, query), [notes, query]);
-    return <FlatList data={visible} keyExtractor={(note) => addressNoteKey(serverUrl, userId, note.address)} keyboardShouldPersistTaps="handled"
+    return <FlatList data={visible} keyExtractor={(note) => addressNoteKey(serverUrl, userId, note.address)} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
         contentContainerStyle={[styles.content, {paddingBottom: insets.bottom + spacing.xl}]}
         ListHeaderComponent={<View style={styles.group}>
             <Text style={styles.hint}>Prywatne wskazówki zapisane na tym urządzeniu dla Twojego konta i serwera. Dodaj adres z trasy lub karty dostawy. Lista działa bez sieci.</Text>
