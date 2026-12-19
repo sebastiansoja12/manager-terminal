@@ -123,7 +123,7 @@ function VehicleWorkspace({client}: {client: ManagerClient}) {
                 <SectionLabel>{`Dane wymagające sprawdzenia (${alerts.length})`}</SectionLabel>
                 {alerts.length ? alerts.map((alert) => <Banner key={alert.id} tone={alert.tone} title={alert.title} description={alert.description}/>)
                     : <Text style={styles.trackingHint}>Brak uwag do przypisania pojazdu i zapisanych terminów uprawnień.</Text>}
-                <Text style={styles.trackingHint}>To dane z managera. Brak uwag nie potwierdza stanu technicznego auta ani uprawnień do konkretnego przewozu.</Text>
+                <Text style={styles.trackingHint}>To dane z systemu. Brak uwag nie potwierdza stanu technicznego auta ani uprawnień do konkretnego przewozu.</Text>
                 <ReportButton title="Pojazd i uprawnienia" filename="manager-pojazd.txt" disabled={refreshing || Boolean(error) || !loadedAt}
                     message={vehicleReadinessReport(profile, assigned || null, loadedAt || "nie ustalono")}/>
             </Card> : null}
@@ -239,7 +239,7 @@ function VehicleWorkspace({client}: {client: ManagerClient}) {
             ) : null}
 
             {profile ? (
-                <Text style={styles.footnote}>Zmiany pojazdu i uprawnień wprowadza dyspozytor w panelu managera.</Text>
+                <Text style={styles.footnote}>Zmiany pojazdu i uprawnień wprowadza dyspozytor w panelu systemu.</Text>
             ) : null}
         </ScrollView>
     );

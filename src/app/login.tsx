@@ -13,7 +13,7 @@ const ASSIGNMENT_MODE_LABELS: Record<string, string> = {
 };
 
 const confirmDeregistration = (onConfirm: () => void) => {
-    const message = "Urządzenie trzeba będzie aktywować ponownie kodem z panelu managera.";
+    const message = "Urządzenie trzeba będzie aktywować ponownie kodem z panelu systemu.";
     if (Platform.OS === "web") {
         if (window.confirm(`Wyrejestrować to urządzenie?\n\n${message}`)) {
             onConfirm();

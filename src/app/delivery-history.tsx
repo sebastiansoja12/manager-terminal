@@ -79,7 +79,7 @@ function DeliveryHistoryWorkspace({client, deliveryId}: {client: ManagerClient; 
             </View>)}
             {!loading && !relationsError && !relations.length ? <Text style={styles.hint}>Brak powiązanych dostaw.</Text> : null}
         </Card>
-        <SectionLabel>Zmiany w managerze — najnowsze najpierw</SectionLabel>
+        <SectionLabel>Zmiany w systemie — najnowsze najpierw</SectionLabel>
         <Text style={styles.hint}>Historia pokazuje zapisane zmiany. Identyfikatory kuriera, pojazdu i punktu pochodzą z danego zdarzenia.</Text>
         {historyError ? <Banner tone="warning" title="Nie odczytano historii" description={historyError}/> : null}
         {loading ? <ActivityIndicator color={colors.primary}/> : null}

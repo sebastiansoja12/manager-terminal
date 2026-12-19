@@ -72,7 +72,7 @@ function IncidentWorkspace({client, trackingNumber, initialCategory}: {client: M
             setSeverity("MEDIUM");
             repeat();
         };
-        const message = "Niewysłane dane i zdjęcie zostaną utracone. Zapisane już zgłoszenie pozostanie w managerze.";
+        const message = "Niewysłane dane i zdjęcie zostaną utracone. Zapisane już zgłoszenie pozostanie w systemie.";
         if (Platform.OS === "web") {
             if (window.confirm(message)) {
                 discard();
@@ -206,7 +206,7 @@ function IncidentWorkspace({client, trackingNumber, initialCategory}: {client: M
                 <>
                     <Card>
                         <SectionLabel>{reportedId ? `Dokończ zgłoszenie #${reportedId}` : active ? `Uzupełnij zgłoszenie #${active.incidentId.value}` : "Zgłoś problem"}</SectionLabel>
-                        {reportedId ? <Banner tone="info" title="Zgłoszenie jest już w managerze" description="Możesz ponowić wysyłanie zdjęcia lub usunąć je i zakończyć."/>
+                        {reportedId ? <Banner tone="info" title="Zgłoszenie jest już w systemie" description="Możesz ponowić wysyłanie zdjęcia lub usunąć je i zakończyć."/>
                             : active ? <Banner tone="info" title="Ta przesyłka ma otwarte zgłoszenie" description="Dodaj komentarz lub zdjęcie do istniejącej sprawy."/>
                             : (
                                 <>

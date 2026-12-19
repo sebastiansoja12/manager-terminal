@@ -15,7 +15,7 @@ const formatDateTime = (iso: string | null) => (iso
     : "—");
 
 const confirmDeregistration = (onConfirm: () => void) => {
-    const message = "Zostaniesz wylogowany, a urządzenie trzeba będzie aktywować ponownie kodem z panelu managera.";
+    const message = "Zostaniesz wylogowany, a urządzenie trzeba będzie aktywować ponownie kodem z panelu systemu.";
     if (Platform.OS === "web") {
         if (window.confirm(`Wyrejestrować to urządzenie?\n\n${message}`)) {
             onConfirm();

@@ -289,7 +289,7 @@ function ShipmentLookupWorkspace({client, initialCode, storageKey}: {client: Man
                         action={recentSaveFailed ? {label: "Ponów zapis", onPress: () => storeRecent(recentRef.current)}
                             : {label: "Ponów odczyt", onPress: () => { void loadRecent(); }}}/> : null}
                     {recentOpen ? <>
-                        <Text style={styles.emptyText}>Zapisujemy tylko ostatnie {RECENT_SHIPMENT_LIMIT} numerów. Dotknięcie numeru ponownie pobiera aktualne dane z managera.</Text>
+                        <Text style={styles.emptyText}>Zapisujemy tylko ostatnie {RECENT_SHIPMENT_LIMIT} numerów. Dotknięcie numeru ponownie pobiera aktualne dane z systemu.</Text>
                         <View style={styles.recentCodes}>{recent.map((number) => <Chip key={number} label={number} selected={shipment?.trackingNumber.value === number}
                             onPress={() => { void search(number); }}/>)}</View>
                         <Button label="Wyczyść ostatnie numery" variant="ghost" onPress={clearRecent}/>

@@ -147,14 +147,14 @@ export const vehicleReadinessAlerts = (profile: SupplierProfile, assigned: Assig
     const licenseState = expiryState(license?.drivingLicenseExpiryDate, now);
     if (!license?.number || licenseState.tone !== "success") {
         alerts.push({id: "license", title: "Sprawdź prawo jazdy", tone: licenseState.tone === "danger" ? "danger" : "warning",
-            description: license?.number ? licenseState.label : "W managerze nie zapisano numeru prawa jazdy."});
+            description: license?.number ? licenseState.label : "W systemie nie zapisano numeru prawa jazdy."});
     }
     const adr = profile.dangerousGoodCertification;
     if (adr) {
         const state = expiryState(adr.expiryDate, now);
         if (!adr.valid || !adr.certificateNumber || state.tone !== "success") {
             alerts.push({id: "adr", title: "Sprawdź certyfikat ADR", tone: !adr.valid || state.tone === "danger" ? "danger" : "warning",
-                description: !adr.valid ? "Certyfikat oznaczono w managerze jako nieważny." : !adr.certificateNumber ? "Brak numeru certyfikatu w managerze." : state.label});
+                description: !adr.valid ? "Certyfikat oznaczono w systemie jako nieważny." : !adr.certificateNumber ? "Brak numeru certyfikatu w systemie." : state.label});
         }
     }
     return alerts.sort((left, right) => Number(right.tone === "danger") - Number(left.tone === "danger"));
@@ -165,6 +165,6 @@ export const vehicleReadinessReport = (profile: SupplierProfile, assigned: Assig
     return ["Manager Terminal — dane pojazdu i uprawnień", `Utworzono: ${now.toLocaleString("pl-PL")}`, `Dane z: ${loadedAt}`,
         `Pojazd: ${assigned?.vehicle.registrationNumber || "nie ustalono"}`, `Przewoźnik: ${assigned?.carrier.name || "nie ustalono"}`,
         `Uwagi do sprawdzenia: ${alerts.length}`, ...alerts.map((alert) => `- ${alert.title}: ${alert.description}`),
-        "Raport danych z managera nie potwierdza stanu technicznego pojazdu ani uprawnień do konkretnego przewozu.",
+        "Raport danych z systemu nie potwierdza stanu technicznego pojazdu ani uprawnień do konkretnego przewozu.",
     ].join("\n");
 };

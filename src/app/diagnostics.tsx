@@ -80,7 +80,7 @@ function DiagnosticsWorkspace() {
             <Pill label={connection === "online" ? "Ostatnia wysyłka: połączono" : connection === "offline" ? "Ostatnia wysyłka: brak połączenia" : "Stan połączenia nieznany"}
                   tone={connection === "offline" ? "warning" : "neutral"}/>
             <Text style={styles.hint}>Stan ostatniej wysyłki może być nieaktualny. Sprawdź sesję API przyciskiem poniżej.</Text>
-            {updateRequired ? <Banner tone="warning" title="Manager wymaga aktualizacji aplikacji"/> : null}
+            {updateRequired ? <Banner tone="warning" title="System wymaga aktualizacji aplikacji"/> : null}
         </Card>
         <Card>
             <SectionLabel>Dane oczekujące na urządzeniu</SectionLabel>

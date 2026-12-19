@@ -290,7 +290,7 @@ function DeliveryWorkspace({client, deliveryId, draftKey}: {client: ManagerClien
             {draftError ? <Banner tone="warning" title="Nie zapisano notatki na urządzeniu" description="Treść pozostaje na ekranie. Ponów zapis przed wyjściem."
                                  action={{label: "Ponów zapis", onPress: () => saveDraft(draft)}}/> : null}
             {draftReady && !deliveryDraftIsEmpty(draft) ? <Banner tone="info" title={draftPending ? "Zapisywanie notatki…" : draftError ? "Notatka dostępna na ekranie" : "Notatka robocza zapisana na urządzeniu"}
-                description="Do managera trafi po naciśnięciu przycisku zapisu próby lub komentarza."/> : null}
+                description="Do systemu trafi po naciśnięciu przycisku zapisu próby lub komentarza."/> : null}
             {!open && draftReady && (attemptStatus || attemptComment.trim()) ? <Card>
                 <SectionLabel>Robocza próba doręczenia</SectionLabel>
                 <Text style={styles.hint}>Dostawa nie pozwala teraz zapisać próby. Zachowano status i opis.</Text>

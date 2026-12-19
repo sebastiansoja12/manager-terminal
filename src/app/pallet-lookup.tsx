@@ -114,7 +114,7 @@ function PalletWorkspace({client, initialCode}: {client: ManagerClient; initialC
                             onPress={() => router.push({pathname: "/pallet-check", params: {code: pallet.trackingNumber}})}/>
                     {roleAllowsMode(user?.role, "PALLET") ? <Button label="Załaduj w skanerze" icon="truck" disabled={loading || !pallet.loadable} onPress={() => scanAction("PALLET")}/> : null}
                     {roleAllowsMode(user?.role, "PALLET_UNLOAD") ? <Button label="Rozładuj w skanerze" icon="pallet" variant="secondary" disabled={loading} onPress={() => scanAction("PALLET_UNLOAD")}/> : null}
-                    <Text style={styles.hint}>Operację zatwierdzisz osobno w skanerze. Status i blokady sprawdzi manager.</Text>
+                    <Text style={styles.hint}>Operację zatwierdzisz osobno w skanerze. Status i blokady sprawdzi system.</Text>
                 </Card>
                 <SectionLabel>{`Paczki na palecie (${palletShipmentIds(pallet).length})`}</SectionLabel>
                 <Field label="Filtruj zawartość" placeholder="Numer paczki lub ID" value={query} onChangeText={setQuery}/>

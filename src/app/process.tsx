@@ -16,7 +16,7 @@ const OUTCOME_DESCRIPTIONS = {
     SUCCESS: "Wszystko zostało zarejestrowane.",
     PARTIAL: "Część paczek się nie udała — sprawdź szczegóły poniżej.",
     FAILED: "Operacja się nie udała.",
-    PENDING: "Manager jeszcze przetwarza tę operację.",
+    PENDING: "System jeszcze przetwarza tę operację.",
 } as const;
 
 const openParcel = (trackingNumber: string) => router.push({pathname: "/shipment-lookup", params: {code: trackingNumber}});

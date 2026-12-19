@@ -157,7 +157,7 @@ function BatchWorkspace({client, storageKey}: {client: ManagerClient; storageKey
             commit([]); waiting.current = []; setInterruption(null); setFeedback(null); resetFilters(); persist();
         };
         const message = readError ? "Nie odczytano poprzedniej kontroli. Zastąpimy ją pustą listą z wstrzymanym odczytem. Dotychczasowe skany tej kontroli zostaną usunięte."
-            : `Usuniemy całą listę (${rowsRef.current.length} kodów), również pozycje ukryte przez filtry. Dane w managerze pozostaną bez zmian.`;
+            : `Usuniemy całą listę (${rowsRef.current.length} kodów), również pozycje ukryte przez filtry. Dane w systemie pozostaną bez zmian.`;
         if (Platform.OS === "web") { if (window.confirm(message)) { reset(); } }
         else { Alert.alert("Usunąć listę?", message, [{text: "Anuluj", style: "cancel"}, {text: "Usuń", style: "destructive", onPress: reset}]); }
     };
@@ -174,7 +174,7 @@ function BatchWorkspace({client, storageKey}: {client: ManagerClient; storageKey
             </> : null}
             <Card>
                 <SectionLabel>Kontrola statusów paczek</SectionLabel>
-                <Text style={styles.hint}>Skanuj kolejne paczki, aby odczytać ich statusy i ostatnie zdarzenie. Kontrola nie zmienia danych w managerze.</Text>
+                <Text style={styles.hint}>Skanuj kolejne paczki, aby odczytać ich statusy i ostatnie zdarzenie. Kontrola nie zmienia danych w systemie.</Text>
                 <Field label="Numer paczki" inputRef={inputRef} value={code} onChangeText={setCode} onSubmitEditing={submit} blurOnSubmit={false}
                     showSoftInputOnFocus={softKeyboard} editable={ready && !interruption}/>
                 <Button label="Dodaj do kontroli" icon="scan" disabled={!ready || Boolean(interruption) || !code.trim()} onPress={submit}/>

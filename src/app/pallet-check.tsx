@@ -220,7 +220,7 @@ function PalletCheck({client, storageKey, initialCode}: {client: ManagerClient; 
                 <Button label={camera === "pallet" ? "Zamknij aparat" : "Skanuj paletę aparatem"} icon="scan" variant="secondary" disabled={busy || Boolean(readError)}
                         onPress={() => setCamera(camera === "pallet" ? null : "pallet")}/>
                 {camera === "pallet" ? <BarcodeCamera onScan={openPallet}/> : null}
-                <Text style={styles.hint}>Porównanie skanów z listą w managerze. Kontrola nie zmienia zawartości ani statusu palety.</Text>
+                <Text style={styles.hint}>Porównanie skanów z listą w systemie. Kontrola nie zmienia zawartości ani statusu palety.</Text>
                 {!manifest && draft.codes.length ? <Text style={styles.hint}>Zachowano {draft.codes.length} skanów palety {draft.palletCode}. Pobranie innej palety wymaga potwierdzenia zmiany.</Text> : null}
             </Card>
             {error ? <Banner tone="danger" title="Nie udało się pobrać pełnej listy palety" description={`${error} Skany zachowano. Ponów pobranie, aby kontynuować.`}/> : null}
@@ -237,8 +237,8 @@ function PalletCheck({client, storageKey, initialCode}: {client: ManagerClient; 
                             onPress={() => router.push({pathname: "/pallet-lookup", params: {code: manifest.pallet.trackingNumber}})}/>
                     <Text style={styles.hint}>Status: {manifest.pallet.palletStatus} · Lista z {loadedAt}</Text>
                     {manifest.pallet.sealNumber ? <Text style={styles.text}>Plomba: {manifest.pallet.sealNumber}</Text> : null}
-                    {!manifest.pallet.loadable ? <Banner tone="warning" title={cached ? "Blokada załadunku według zapisanej listy" : "Manager nie zezwala na załadunek palety"}
-                        description={manifest.pallet.loadBlockReason || "Sprawdź stan palety w managerze."}/> : null}
+                    {!manifest.pallet.loadable ? <Banner tone="warning" title={cached ? "Blokada załadunku według zapisanej listy" : "System nie zezwala na załadunek palety"}
+                        description={manifest.pallet.loadBlockReason || "Sprawdź stan palety w systemie."}/> : null}
                     <View style={styles.pills}>
                         <Pill label={`Zgodne: ${summary.matched}/${manifest.trackingNumbers.length}`} tone={cached ? "neutral" : "success"}/>
                         <Pill label={`Braki: ${summary.missing.length}`} tone={summary.missing.length ? "warning" : "neutral"}/>

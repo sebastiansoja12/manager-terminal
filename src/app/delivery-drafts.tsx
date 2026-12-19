@@ -76,7 +76,7 @@ function DraftWorkspace({serverUrl, userId, initialKind, initialReview}: {server
                 <Chip label={`Zgłoszenia (${drafts.filter((row) => row.kind === "INCIDENT").length})`} selected={kind === "INCIDENT" && !reviewOnly} onPress={() => { setKind("INCIDENT"); setReviewOnly(false); }}/>
                 <Chip label={`Sprawdź historię (${drafts.filter((row) => row.kind === "INCIDENT" && row.draft.reviewRequired).length})`} selected={reviewOnly}
                     onPress={() => { setKind("INCIDENT"); setReviewOnly((value) => !value); }}/></View>
-            {reviewOnly ? <Text style={styles.hint}>Te próby zapisu wymagają sprawdzenia historii w managerze przed kolejną wysyłką. Samo otwarcie szkicu ich nie ponawia.</Text> : null}
+            {reviewOnly ? <Text style={styles.hint}>Te próby zapisu wymagają sprawdzenia historii w systemie przed kolejną wysyłką. Samo otwarcie szkicu ich nie ponawia.</Text> : null}
             <Field label="Szukaj w notatkach" icon="search" value={query} onChangeText={setQuery} placeholder="Treść lub identyfikator dostawy albo zgłoszenia"/>
             <Button label="Odśwież notatki" icon="refresh" variant="secondary" loading={loading} onPress={() => { void load(); }}/>
             {error ? <Banner tone="warning" title="Nie odczytano notatek z urządzenia" description={error}/> : null}

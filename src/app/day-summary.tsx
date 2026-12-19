@@ -266,7 +266,7 @@ function DayWorkspace({client}: {client: ManagerClient}) {
             {!local.canFinish ? <Banner tone="warning" title="Pozostały niewysłane operacje" description="Wyślij lub wyjaśnij skany i kolejkę, zanim zakończysz pracę."/>
                 : !loading && !error && !open.outstandingToday && draftCount === 0 && !invalidDrafts && !draftError && (!incidentSummary || incidentSummary.active === 0)
                     ? <Banner tone="success" title="Skany i dostawy rozliczone" description="Brak niewysłanych operacji, roboczych notatek i otwartych dostaw na dziś. Możesz zakończyć pracę."/> : null}
-            <Text style={styles.hint}>Kończenie pracy ponownie sprawdzi dostawy, wyśle pozostałe pozycje GPS, zakończy trasę i sesję operatora. Otwarte dostawy pozostaną w managerze.</Text>
+            <Text style={styles.hint}>Kończenie pracy ponownie sprawdzi dostawy, wyśle pozostałe pozycje GPS, zakończy trasę i sesję operatora. Otwarte dostawy pozostaną w systemie.</Text>
             <Button label="Zakończ pracę i wyloguj" icon="logout" loading={closing}
                     disabled={loading || Boolean(error) || !local.canFinish || trackingBusy || !trackingReady} onPress={() => { void finish(); }}/>
         </ScrollView>

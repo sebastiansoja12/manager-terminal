@@ -129,7 +129,7 @@ const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Wrong return token$/i, () => "Nieprawidłowy token zwrotu"],
     [/^Wrong delivery status$/i, () => "Nieprawidłowy status dostawy"],
     [/^Wrong process type$/i, () => "Nieprawidłowy rodzaj operacji"],
-    [/pair key/i, () => "Urządzenie nie jest sparowane z managerem"],
+    [/pair key/i, () => "Urządzenie nie jest sparowane z systemem"],
 ];
 
 // Backend errors are English and technical; known ones are translated, others are shown as they are.

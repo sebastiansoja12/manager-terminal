@@ -112,7 +112,7 @@ function OutboxCard({entry, query}: {entry: OutboxEntry; query: string}) {
                             else { setActionError("Trwa wysyłanie lub masz już skany na listach. Dokończ je przed przywróceniem tej wysyłki."); }
                         })}/> : null}
                 <Button label="Usuń" variant="ghost" disabled={retrying}
-                        onPress={() => confirm("Usunąć wysyłkę z kolejki?", `${entry.items.length} szt. nie trafi do managera.`, "Usuń",
+                        onPress={() => confirm("Usunąć wysyłkę z kolejki?", `${entry.items.length} szt. nie trafi do systemu.`, "Usuń",
                             () => { if (!discardOutboxEntry(entry.id)) { setActionError("Trwa wysyłanie kolejki. Zaczekaj na wynik."); } })}/>
             </View>
             {!restorable ? <Text style={styles.meta}>Wymagany jest kod doręczenia, więc tej wysyłki nie można wrócić na listę. Użyj „Ponów”, aby wysłać ją tak jak zapisano.</Text> : null}
@@ -141,9 +141,9 @@ function HistoryCard({entry, query}: {entry: HistoryEntry; query: string}) {
             {entry.summary ? <Text style={styles.meta}>{entry.summary}</Text> : null}
             {modeIsPallet(entry.mode) && entry.palletCode ? <Button label="Sprawdź paletę" icon="pallet" variant="secondary"
                 onPress={() => router.push({pathname: "/pallet-lookup", params: {code: entry.palletCode!}})}/> : null}
-            {entry.processId ? <Button label="Proces w managerze" icon="history" variant="secondary" onPress={() => router.push({pathname: "/process", params: {processId: entry.processId!}})}/> : null}
+            {entry.processId ? <Button label="Proces w systemie" icon="history" variant="secondary" onPress={() => router.push({pathname: "/process", params: {processId: entry.processId!}})}/> : null}
             {entry.details.length ? <Button label={expanded ? "Zwiń wyniki" : `Pokaż wszystkie wyniki (${entry.details.length})`} variant="ghost" onPress={() => setExpanded((value) => !value)}/>
-                : <Text style={styles.meta}>Ten wynik nie zawiera listy kodów. Szczegóły mogą być dostępne w procesie w managerze.</Text>}
+                : <Text style={styles.meta}>Ten wynik nie zawiera listy kodów. Szczegóły mogą być dostępne w procesie w systemie.</Text>}
             {shown.map((detail, index) => (
                 <View key={`${detail.code}-${index}`} style={styles.failedRow}>
                     <View style={styles.flex}>

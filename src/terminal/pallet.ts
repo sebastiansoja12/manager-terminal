@@ -108,7 +108,7 @@ export const loadPalletManifest = async (client: {
         })));
     }
     if (new Set(trackingNumbers).size !== ids.length) {
-        throw new Error("Lista palety zawiera powtórzone numery paczek. Sprawdź dane w managerze.");
+        throw new Error("Lista palety zawiera powtórzone numery paczek. Sprawdź dane w systemie.");
     }
     return {pallet, trackingNumbers};
 };

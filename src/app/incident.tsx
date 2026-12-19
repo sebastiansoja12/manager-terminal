@@ -80,7 +80,7 @@ function IncidentWorkspace({client, userId, incidentId, draftKey}: {client: Mana
 
     usePreventRemove(!allowLeave && (saving || draftPending || draftError), ({repeat}) => {
         if (savingRef.current || draftPending) {
-            const message = "Trwa zapisywanie zgłoszenia. Zaczekaj na wynik zapisu na urządzeniu lub w managerze.";
+            const message = "Trwa zapisywanie zgłoszenia. Zaczekaj na wynik zapisu na urządzeniu lub w systemie.";
             if (Platform.OS === "web") { window.alert(message); } else { Alert.alert("Zapis w toku", message); }
             return;
         }
@@ -143,7 +143,7 @@ function IncidentWorkspace({client, userId, incidentId, draftKey}: {client: Mana
             });
             acknowledged = true;
             setFeedback({success: true, title: snapshot.action?.kind === "RESOLVE" ? "Zgłoszenie rozwiązane" : snapshot.action?.kind === "REOPEN" ? "Zgłoszenie ponownie otwarte" : "Komentarz zapisany w zgłoszeniu",
-                description: result.cleared ? undefined : "Nie usunięto kopii roboczej z pamięci urządzenia. Ponów lokalny zapis; zmiana jest już w managerze."});
+                description: result.cleared ? undefined : "Nie usunięto kopii roboczej z pamięci urządzenia. Ponów lokalny zapis; zmiana jest już w systemie."});
         } catch (exception) {
             if (!checkpointSaved) { draftRef.current = snapshot; setDraft(snapshot); }
             setFeedback({success: false, title: checkpointSaved ? "Nie potwierdzono zapisu w zgłoszeniu" : "Nie zapisano szkicu — wysyłka nie została rozpoczęta",
@@ -177,7 +177,7 @@ function IncidentWorkspace({client, userId, incidentId, draftKey}: {client: Mana
             draftReadyRef.current = true; setDraftReady(true); setDraftReadError(null);
             void storeDraft(emptyIncidentCommentDraft()).catch(() => undefined);
         };
-        const message = "Usuniemy tylko roboczą notatkę i wybrane działanie z tego urządzenia. Zmiany zapisane w managerze pozostaną w historii.";
+        const message = "Usuniemy tylko roboczą notatkę i wybrane działanie z tego urządzenia. Zmiany zapisane w systemie pozostaną w historii.";
         if (Platform.OS === "web") { if (window.confirm(message)) { clear(); } }
         else { Alert.alert("Usunąć roboczą notatkę?", message, [{text: "Anuluj", style: "cancel"}, {text: "Usuń z urządzenia", style: "destructive", onPress: clear}]); }
     };

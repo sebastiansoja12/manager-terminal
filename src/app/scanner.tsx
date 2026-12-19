@@ -288,7 +288,7 @@ export default function ScannerScreen() {
             return;
         }
         setSending(true);
-        setFeedback({tone: "info", title: "Wysyłanie do managera…", description: `${items.length} szt.`});
+        setFeedback({tone: "info", title: "Wysyłanie do systemu…", description: `${items.length} szt.`});
         try {
             const outcome = await send(mode);
             const kept = outcome.status === "sent" ? outcome.keptCodes : [];
@@ -316,7 +316,7 @@ export default function ScannerScreen() {
             const tone: BannerTone = response.success ? "success" : partial ? "warning" : "danger";
             setFeedback({
                 tone,
-                title: response.success ? "Wysłano pomyślnie" : partial ? "Wysłano częściowo" : "Manager odrzucił zgłoszenie",
+                title: response.success ? "Wysłano pomyślnie" : partial ? "Wysłano częściowo" : "System odrzucił zgłoszenie",
                 description: response.processId ? `Proces ${response.processId}` : null,
             });
             haptic(tone);
@@ -324,7 +324,7 @@ export default function ScannerScreen() {
             const message = (exception as Error).message;
             setFeedback({
                 tone: "danger",
-                title: exception instanceof TerminalFaultError ? "Błąd managera" : "Błąd wysyłki",
+                title: exception instanceof TerminalFaultError ? "Błąd systemu" : "Błąd wysyłki",
                 description: `${message.replace(/\.$/, "")}. Kody pozostały na liście.`,
             });
             haptic("danger");
@@ -494,7 +494,7 @@ export default function ScannerScreen() {
 
                 {result && (result.details.length || result.summary) ? (
                     <Card>
-                        <SectionLabel>{`Odpowiedź managera — ${modeLabel(result.mode)}`}</SectionLabel>
+                        <SectionLabel>{`Odpowiedź systemu — ${modeLabel(result.mode)}`}</SectionLabel>
                         {result.summary ? <Text style={styles.itemMeta}>{result.summary}</Text> : null}
                         {result.details.map((detail, index) => (
                             <View key={`${detail.code}-${index}`} style={styles.resultRow}>

@@ -171,7 +171,7 @@ test("marks processes without a response as pending and unknown requests as othe
 });
 
 test("translates known backend messages and keeps unknown ones", () => {
-    assert.equal(humanMessage("Invalid device pair key"), "Urządzenie nie jest sparowane z managerem");
+    assert.equal(humanMessage("Invalid device pair key"), "Urządzenie nie jest sparowane z systemem");
     assert.equal(humanMessage("Tracking number is duplicated in request"), "Numer zeskanowano więcej niż raz");
     assert.equal(humanMessage("Tracking number is required"), "Brak numeru przesyłki");
     assert.equal(humanMessage("Shipment must be scanned at pickup"), "Przy odbiorze przesyłkę trzeba zeskanować");

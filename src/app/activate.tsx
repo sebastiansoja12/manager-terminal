@@ -37,7 +37,7 @@ export default function ActivateScreen() {
         }
         const request = parseActivationQr(raw);
         if (!request) {
-            setError("To nie jest kod aktywacyjny z panelu managera.");
+            setError("To nie jest kod aktywacyjny z panelu systemu.");
             return;
         }
         setScanning(false);
@@ -60,12 +60,12 @@ export default function ActivateScreen() {
                     </View>
                     <Text style={styles.title}>Przygotuj
 swój terminal.</Text>
-                    <Text style={styles.subtitle}>Aktywuj to urządzenie, aby mogło łączyć się z managerem.</Text>
+                    <Text style={styles.subtitle}>Aktywuj to urządzenie, aby mogło łączyć się z systemem.</Text>
                 </View>
                 <Card>
                     <Text style={styles.heading}>Zeskanuj kod z panelu</Text>
                     <Text style={styles.muted}>
-                        Zaloguj się w panelu managera, otwórz „Moje urządzenie” → „Sparuj telefon” i zeskanuj kod QR.
+                        Zaloguj się w panelu systemu, otwórz „Moje urządzenie” → „Sparuj telefon” i zeskanuj kod QR.
                         Jeśli telefonu nie ma jeszcze w systemie, zostanie dodany jako Twoje urządzenie.
                     </Text>
                     {scanning ? <BarcodeCamera height={260} onScan={handleScan}/> : null}
