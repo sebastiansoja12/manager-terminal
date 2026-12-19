@@ -112,6 +112,7 @@ const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Recipient signature is required$/i, () => "Wymagany jest podpis odbiorcy"],
     [/^Recipient name is required when the recipient signs$/i, () => "Podaj imię i nazwisko osoby podpisującej"],
     [/^Recipient signature is required because the handover code could not be verified$/i, () => "Nie udało się sprawdzić kodu doręczenia, więc wymagany jest podpis odbiorcy"],
+    [/^Recipient signature or handover code is required$/i, () => "Wymagany jest podpis odbiorcy lub kod doręczenia"],
     [/^Handover code is required$/i, () => "Wymagany jest kod doręczenia"],
     [/^Handover code is invalid$/i, () => "Nieprawidłowy kod doręczenia"],
     [/^Handover code has expired$/i, () => "Kod doręczenia wygasł"],

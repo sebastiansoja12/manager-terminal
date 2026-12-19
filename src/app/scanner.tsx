@@ -11,7 +11,7 @@ import {normalizeReturnToken} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
 import {isDeviceCredentialFault, isOperatorSessionFault} from "../terminal/activation";
 import {modeIsDeliveryProcess, modeIsPallet, modeIsSingleScan, TerminalFaultError} from "../terminal/soap";
-import {isScanRequired, isSignatureRequired} from "../terminal/supplierConfiguration";
+import {isScanRequired, isSignatureRequired, isSignatureRequiredAsProof} from "../terminal/supplierConfiguration";
 import type {IdentificationMethod, ScanMode, TerminalResult} from "../terminal/types";
 import {BarcodeCamera} from "../ui/BarcodeCamera";
 import {Banner, BannerTone, Button, Card, Chip, Disclosure, Field, IconButton, SectionLabel} from "../ui/components";
@@ -111,6 +111,7 @@ export default function ScannerScreen() {
     const deliveryProcess = modeIsDeliveryProcess(mode);
     const scanRequired = isScanRequired(supplierConfiguration, mode);
     const signatureRequired = mode === "HANDOVER" && isSignatureRequired(supplierConfiguration);
+    const signatureRequiredAsProof = mode === "HANDOVER" && isSignatureRequiredAsProof(supplierConfiguration, handoverTokenRequired);
     const queuedForMode = outbox.filter((entry) => entry.mode === mode).reduce((total, entry) => total + entry.items.length, 0);
 
     const handoverCodeField = mode === "HANDOVER" && handoverTokenRequired;
@@ -265,6 +266,9 @@ export default function ScannerScreen() {
         }
         if (signatureRequired && !options.signature) {
             return "Wymagany jest podpis odbiorcy — włączono to w Twoich ustawieniach.";
+        }
+        if (signatureRequiredAsProof && !options.signature) {
+            return "Wymagane jest potwierdzenie doręczenia — pobierz podpis odbiorcy.";
         }
         if (mode === "HANDOVER" && options.signature && !options.recipientName.trim()) {
             return "Podaj imię i nazwisko osoby podpisującej.";
@@ -486,7 +490,7 @@ export default function ScannerScreen() {
                         <SignaturePad
                             key={signatureKey}
                             value={options.signature}
-                            required={signatureRequired}
+                            required={signatureRequired || signatureRequiredAsProof}
                             onChange={(signature) => setOptions({...options, signature})}
                         />
                     </Card>

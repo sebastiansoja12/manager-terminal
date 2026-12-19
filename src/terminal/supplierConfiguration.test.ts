@@ -4,6 +4,7 @@ import {
     isDraftDirty,
     isScanRequired,
     isSignatureRequired,
+    isSignatureRequiredAsProof,
     toDraft,
     toFieldErrors,
     toggleSetting,
@@ -86,6 +87,16 @@ test("requires scanning only in the modes covered by the configuration", () => {
     assert.equal(isScanRequired(loaded, "COLLECT"), true);
     assert.equal(isScanRequired(loaded, "RETURN"), false);
     assert.equal(isScanRequired(null, "COLLECT"), false);
+});
+
+test("requires a signature as proof of delivery unless the operator uses handover codes", () => {
+    const withProof = configuration({settings: {...configuration().settings, REQUIRE_PROOF_OF_DELIVERY: true}});
+    const withoutProof = configuration({settings: {...configuration().settings, REQUIRE_PROOF_OF_DELIVERY: false}});
+
+    assert.equal(isSignatureRequiredAsProof(withProof, false), true);
+    assert.equal(isSignatureRequiredAsProof(withProof, true), false);
+    assert.equal(isSignatureRequiredAsProof(withoutProof, false), false);
+    assert.equal(isSignatureRequiredAsProof(null, false), false);
 });
 
 test("requires a recipient signature only when the configuration enables it", () => {

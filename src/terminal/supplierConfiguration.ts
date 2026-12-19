@@ -272,3 +272,7 @@ export const isScanRequired = (configuration: SupplierConfiguration | null, mode
 export const isSignatureRequired = (configuration: SupplierConfiguration | null) => (
     Boolean(configuration?.settings.REQUIRE_RECIPIENT_SIGNATURE)
 );
+
+export const isSignatureRequiredAsProof = (configuration: SupplierConfiguration | null, handoverTokenRequired: boolean) => (
+    !handoverTokenRequired && Boolean(configuration?.settings.REQUIRE_PROOF_OF_DELIVERY)
+);
