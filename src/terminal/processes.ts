@@ -122,6 +122,7 @@ const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Shipment cannot be collected from status (\w+)$/i, (match) => `Nie można odebrać przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
     [/^Shipment cannot be handed over$/i, () => "Nie można wydać tej przesyłki"],
     [/^Shipment cannot be sent out for delivery from status (\w+)$/i, (match) => `Nie można wydać do doręczenia przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
+    [/^Shipment cannot be accepted in department from status (\w+)$/i, (match) => `Nie można przyjąć na oddział przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
     [/^Shipment \S+ is not assigned to the courier$/i, () => "Przesyłka nie jest przypisana do Ciebie"],
     [/^Shipment \S+ is not in its destination department$/i, () => "Przesyłka nie jest w oddziale doręczającym"],
     [/^Shipment \S+ has reached the delivery attempt limit$/i, () => "Wykorzystano wszystkie próby doręczenia. Przesyłka do zwrotu"],

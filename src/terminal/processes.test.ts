@@ -270,6 +270,11 @@ test("summarizes out for delivery with a parcel assigned to another courier", ()
     assert.equal(summary.parcels[1].message, "Przesyłka nie jest przypisana do Ciebie");
 });
 
+test("translates department acceptance status errors", () => {
+    assert.equal(humanMessage("Shipment cannot be accepted in department from status SENT"),
+        "Nie można przyjąć na oddział przesyłki w statusie „Wysłana”");
+});
+
 test("translates out for delivery status errors", () => {
     assert.equal(humanMessage("Shipment cannot be sent out for delivery from status SENT"),
         "Nie można wydać do doręczenia przesyłki w statusie „Wysłana”");
