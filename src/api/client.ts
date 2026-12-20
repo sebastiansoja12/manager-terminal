@@ -1,4 +1,5 @@
 import {readAnnouncements, readMaintenanceStatus} from "../terminal/announcements";
+import type {HandoverRequirements} from "../terminal/handoverPlace";
 import type {Announcement, MaintenanceStatus} from "../terminal/announcements";
 import {parseJson} from "./json";
 import type {ChatConversationApi, ChatMessageApi, ChatUserApi} from "../terminal/chat";
@@ -288,8 +289,8 @@ export class ManagerClient {
         return parseJson<DeviceHeartbeatResponse>(body);
     }
 
-    async handoverRequirements(): Promise<{handoverTokenRequired: boolean}> {
-        return parseJson<{handoverTokenRequired: boolean}>(await this.request("GET", "/terminal/handover/requirements"));
+    async handoverRequirements(): Promise<HandoverRequirements> {
+        return parseJson<HandoverRequirements>(await this.request("GET", "/terminal/handover/requirements"));
     }
 
     async shipmentByTrackingNumber(trackingNumber: string): Promise<ShipmentLookupDetails> {
