@@ -94,7 +94,12 @@ export const outboxOptionRows = (entry: OutboxEntry): {label: string; value: str
     if (entry.mode === "RETURN") { rows.push({label: "Token zwrotu", value: entry.items.every((item) => (item.returnToken ?? options.returnToken).trim()) ? "Zapisany — wartość ukryta" : "Nie podano"}); }
     if (entry.mode === "REJECT") { rows.push({label: "Powód odmowy", value: options.rejectReason.trim() || "Nie podano"}); }
     if (entry.mode === "HANDOVER") {
-        rows.push({label: "Odbiorca", value: options.recipientName.trim() || "Nie podano"});
+        if (options.handoverPlace === "NEIGHBOUR") { rows.push({label: "Miejsce wydania", value: "Sąsiad"}); }
+        if (options.handoverPlace === "SAFE_PLACE") { rows.push({label: "Miejsce wydania", value: "Bezpieczne miejsce"}); }
+        rows.push({label: options.handoverPlace === "NEIGHBOUR" ? "Sąsiad" : "Odbiorca", value: options.recipientName.trim() || "Nie podano"});
+        if ((options.handoverPlace ?? "RECIPIENT") !== "RECIPIENT" && options.handoverNote?.trim()) {
+            rows.push({label: "Notatka dla odbiorcy", value: options.handoverNote.trim()});
+        }
         rows.push({label: "Podpis", value: options.signature ? "Zapisany" : "Brak"});
         if (entry.items.some((item) => item.handoverCode)) {
             rows.push({label: "Kod doręczenia", value: entry.items.every((item) => item.handoverCode) ? "Zapisany — wartość ukryta" : "Zapisany częściowo — wartość ukryta"});
@@ -118,8 +123,9 @@ export const outboxReport = (entries: OutboxEntry[], context: {totalBatches: num
 export const isScanQueued = (outbox: OutboxEntry[], mode: ScanMode, code: string) => Boolean(code.trim()) && outbox
     .some((entry) => entry.mode === mode && entry.items.some((item) => item.code.trim() === code.trim()));
 
-export const canRestoreOutboxEntry = (entry: OutboxEntry, handoverCodeRequired: boolean): boolean =>
-    !(entry.mode === "HANDOVER" && handoverCodeRequired);
+export const canRestoreOutboxEntry = (entry: OutboxEntry, handoverTokenRequired: boolean): boolean =>
+    // Only a handover to the recipient needs a code; neighbours and safe places never carry one.
+    !(entry.mode === "HANDOVER" && handoverTokenRequired && (entry.options.handoverPlace ?? "RECIPIENT") === "RECIPIENT");
 
 export const restoreOutboxBatch = (pending: Record<ScanMode, ScanItem[]>, entry: OutboxEntry, retrying: boolean, handoverCodeRequired: boolean) => {
     if (retrying || !canRestoreOutboxEntry(entry, handoverCodeRequired) || Object.values(pending).some((items) => items.length > 0)) { return null; }

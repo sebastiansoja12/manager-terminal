@@ -153,6 +153,28 @@ test("a queued handover is not restored to the list while the handover code is r
     assert.notEqual(restoreOutboxBatch(pending(), handover, false, false), null);
     assert.notEqual(restoreOutboxBatch(pending(), collect, false, true), null);
 });
+test("a queued handover to a neighbour or a safe place can be restored even while the handover code is required", () => {
+    for (const handoverPlace of ["NEIGHBOUR", "SAFE_PLACE"] as const) {
+        const handover = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}], {...options, handoverPlace}, "timeout");
+        assert.equal(canRestoreOutboxEntry(handover, true), true);
+    }
+});
+test("a queued handover shows where the shipment was handed over", () => {
+    const neighbour = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}],
+        {...options, handoverPlace: "NEIGHBOUR", recipientName: "Anna Nowak"}, "timeout");
+    assert.deepEqual(outboxOptionRows(neighbour).slice(0, 2),
+        [{label: "Miejsce wydania", value: "Sąsiad"}, {label: "Sąsiad", value: "Anna Nowak"}]);
+    const safePlace = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}], {...options, handoverPlace: "SAFE_PLACE"}, "timeout");
+    assert.deepEqual(outboxOptionRows(safePlace)[0], {label: "Miejsce wydania", value: "Bezpieczne miejsce"});
+});
+test("a queued handover away from the recipient shows the courier's note", () => {
+    const safePlace = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}],
+        {...options, handoverPlace: "SAFE_PLACE", handoverNote: " za furtką "}, "timeout");
+    assert.deepEqual(outboxOptionRows(safePlace)[2], {label: "Notatka dla odbiorcy", value: "za furtką"});
+    const recipient = createOutboxEntry("HANDOVER", [{code: "A", scannedAt: ""}],
+        {...options, handoverPlace: "RECIPIENT", handoverNote: "za furtką"}, "timeout");
+    assert.equal(outboxOptionRows(recipient).some((row) => row.label === "Notatka dla odbiorcy"), false);
+});
 test("local history searches codes, messages and process IDs without searching private batch options", () => {
     const sent = entry({processId: "6047483447382963523", details: [{code: "PKG-1", success: true, message: "Przesyłka załadowana"}]});
     const queued = createOutboxEntry("HANDOVER", [{code: "PKG-2", scannedAt: ""}, {code: "PKG-3", scannedAt: ""}],

@@ -77,6 +77,9 @@ export const buildEnvelope = (mode: ScanMode,
                 + element("RecipientName", options.recipientName.trim())
                 + element("Signature", options.signature)
                 + (registeredOffline ? element("RegisteredOffline", "true") : "")
+                + (options.handoverPlace && options.handoverPlace !== "RECIPIENT"
+                    ? element("HandoverPlace", options.handoverPlace) + element("HandoverNote", options.handoverNote?.trim())
+                    : "")
                 + items.map((item) => `<HandoverDetail>${element("TrackingNumber", item.code)}`
                     + `${element("IdentificationMethod", item.identificationMethod)}${element("HandoverCode", item.handoverCode?.trim())}</HandoverDetail>`).join("")
                 + `</HandoverDetails>`

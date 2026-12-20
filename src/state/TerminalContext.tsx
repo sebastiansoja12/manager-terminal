@@ -7,13 +7,14 @@ import {ApiError, CurrentUser, DeviceAssignmentMode, DeviceHeartbeat, ManagerCli
 import {formatActivationCode, isDeviceCredentialFault} from "../terminal/activation";
 import {createOutboxEntry, isScanQueued, isTransientSendError, outboxAfterSend, OutboxEntry, readOutboxPause, restoreOutboxBatch, RETRY_INTERVAL_MS, retryQueuedEntries} from "../terminal/outbox";
 import {canQueueHandover, handoverItemsForSend, HANDOVER_OFFLINE_MESSAGE, heldAfterSend, keepRefusedHandovers, keptHandoverCodes, settleHeldHandover, setHandoverCode as withHandoverCode} from "../terminal/handoverCode";
+import {allowedHandoverPlaces, handoverCodeRequired, handoverPlaceOf} from "../terminal/handoverPlace";
 import {addReturnPickup as withReturnPickup} from "../terminal/returnPickup";
 import type {ReturnPickup} from "../terminal/returnPickup";
 import {confirmByScan, refusedWithoutScan, rejectedWithRequest} from "../terminal/identificationMethod";
 import {modeIsSingleScan} from "../terminal/soap";
 import {deviceUserTypeForRole} from "../terminal/roles";
 import type {SupplierConfiguration} from "../terminal/supplierConfiguration";
-import type {DeviceInformation, HistoryEntry, IdentificationMethod, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
+import type {DeviceInformation, HandoverPlace, HistoryEntry, IdentificationMethod, ScanItem, ScanMode, ScanOptions, TerminalResult} from "../terminal/types";
 import {summarizeLocalWork} from "../terminal/day";
 import type {LocalWorkSummary} from "../terminal/day";
 import {readJson, readSecret, writeJson, writeSecret} from "./storage";
@@ -54,6 +55,7 @@ const KEYS = {
     outbox: "terminal.outbox",
     outboxPaused: "terminal.outboxPaused",
     handoverTokenRequired: "terminal.handoverTokenRequired",
+    handoverPlaces: "terminal.handoverPlaces",
     heldHandoverCodes: "terminal.heldHandoverCodes",
     lastMode: "terminal.lastMode",
     cameraPreferred: "terminal.cameraPreferred",
@@ -103,6 +105,7 @@ type TerminalState = {
     options: ScanOptions;
     supplierConfiguration: SupplierConfiguration | null;
     handoverTokenRequired: boolean;
+    handoverPlaces: HandoverPlace[];
     refreshHandoverRequirements: () => void;
     outbox: OutboxEntry[];
     connection: ConnectionState;
@@ -160,6 +163,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
     const [options, setOptionsState] = useState<ScanOptions>(DEFAULT_OPTIONS);
     const [supplierConfiguration, setSupplierConfiguration] = useState<SupplierConfiguration | null>(null);
     const [handoverTokenRequired, setHandoverTokenRequired] = useState(false);
+    const [handoverPlaces, setHandoverPlaces] = useState<HandoverPlace[]>(allowedHandoverPlaces(null));
     const [handoverRequirementsRefresh, setHandoverRequirementsRefresh] = useState(0);
     const [outbox, setOutbox] = useState<OutboxEntry[]>([]);
     const [connection, setConnection] = useState<ConnectionState>("unknown");
@@ -185,6 +189,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             const [
                 storedUrl, storedUser, storedDevice, storedPairKey, storedSession, storedPending, storedHistory, storedOptions,
                 storedConfiguration, storedOutbox, storedLastMode, storedCameraPreferred, storedOutboxPaused, storedHandoverTokenRequired, storedHeldHandoverCodes,
+                storedHandoverPlaces,
             ] = await Promise.all([
                 readJson<string>(KEYS.serverUrl, ""),
                 readJson<CurrentUser | null>(KEYS.user, null),
@@ -202,6 +207,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                     .catch(() => { setOutboxPauseSaveError(true); return true; }),
                 readJson<boolean>(KEYS.handoverTokenRequired, false),
                 readJson<string[]>(KEYS.heldHandoverCodes, []),
+                readJson<HandoverPlace[]>(KEYS.handoverPlaces, allowedHandoverPlaces(null)),
             ]);
             setServerUrl(storedUrl);
             setUser(storedUser);
@@ -216,6 +222,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
             heldHandoverRef.current = Array.isArray(storedHeldHandoverCodes) ? storedHeldHandoverCodes : [];
             handoverRequiredRef.current = storedHandoverTokenRequired === true;
             setHandoverTokenRequired(storedHandoverTokenRequired === true);
+            setHandoverPlaces(Array.isArray(storedHandoverPlaces) ? storedHandoverPlaces : allowedHandoverPlaces(null));
             outboxRef.current = storedOutbox;
             setOutbox(storedOutbox);
             setLastModeState(storedLastMode);
@@ -274,13 +281,18 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         writeJson(KEYS.handoverTokenRequired, required);
     }, []);
 
+    const storeHandoverPlaces = useCallback((places: HandoverPlace[]) => {
+        setHandoverPlaces(places);
+        writeJson(KEYS.handoverPlaces, places);
+    }, []);
+
     const storeHeldHandover = useCallback((codes: string[]) => {
         heldHandoverRef.current = codes;
         writeJson(KEYS.heldHandoverCodes, codes.length ? codes : null);
     }, []);
 
     const clearRecipientConfirmation = useCallback(() => {
-        const next = {...optionsRef.current, recipientName: "", signature: ""};
+        const next: ScanOptions = {...optionsRef.current, recipientName: "", signature: "", handoverPlace: "RECIPIENT", handoverNote: ""};
         optionsRef.current = next;
         setOptionsState(next);
         writeJson(KEYS.options, next);
@@ -377,11 +389,14 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         let cancelled = false;
         client.handoverRequirements()
             .then((requirements) => {
-                if (!cancelled) { storeHandoverTokenRequired(requirements.handoverTokenRequired === true); }
+                if (!cancelled) {
+                    storeHandoverTokenRequired(requirements.handoverTokenRequired === true);
+                    storeHandoverPlaces(allowedHandoverPlaces(requirements));
+                }
             })
             .catch(() => undefined);
         return () => { cancelled = true; };
-    }, [ready, user, client, handoverRequirementsRefresh, storeHandoverTokenRequired]);
+    }, [ready, user, client, handoverRequirementsRefresh, storeHandoverTokenRequired, storeHandoverPlaces]);
 
     const refreshHandoverRequirements = useCallback(() => setHandoverRequirementsRefresh((value) => value + 1), []);
 
@@ -530,15 +545,16 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
         if (!pendingItems.length) {
             throw new Error("Brak zeskanowanych kodów");
         }
-        const items = mode === "HANDOVER" ? handoverItemsForSend(pendingItems, handoverRequiredRef.current) : pendingItems;
         const sentOptions = optionsRef.current;
+        const codeRequired = handoverCodeRequired(handoverRequiredRef.current, handoverPlaceOf(sentOptions));
+        const items = mode === "HANDOVER" ? handoverItemsForSend(pendingItems, codeRequired) : pendingItems;
         const sentCodes = new Set(items.map((item) => item.code));
         const dropSent = () => setPending((current) => ({...current, [mode]: current[mode].filter((item) => !sentCodes.has(item.code))}));
         try {
             const result = await client.sendScans(mode, information, items, sentOptions);
             setConnection("online");
             let keptCodes: string[] = [];
-            if (mode === "HANDOVER" && handoverRequiredRef.current) {
+            if (mode === "HANDOVER" && codeRequired) {
                 keptCodes = keptHandoverCodes(items, result);
                 setPending((current) => ({...current, HANDOVER: keepRefusedHandovers(current.HANDOVER, items, result)}));
             } else {
@@ -555,7 +571,7 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
                 throw error;
             }
             setConnection("offline");
-            if (mode === "HANDOVER" && !canQueueHandover(sentOptions, handoverRequiredRef.current)) {
+            if (mode === "HANDOVER" && !canQueueHandover(sentOptions, codeRequired)) {
                 throw new Error(HANDOVER_OFFLINE_MESSAGE);
             }
             const entry = createOutboxEntry(mode, items, sentOptions, (error as Error).message);
@@ -674,12 +690,12 @@ export function TerminalProvider({children}: {children: React.ReactNode}) {
 
     const value = useMemo<TerminalState>(() => ({
         ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
-        options, supplierConfiguration, handoverTokenRequired, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
+        options, supplierConfiguration, handoverTokenRequired, handoverPlaces, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
         deregister, addScan, addReturnPickup, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
         retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
         outboxPaused, outboxPauseSaveError, setOutboxPaused,
     }), [ready, serverUrl, user, device, pairKey, operatorSessionExpiresAt, updateRequired, client, pending, history,
-        options, supplierConfiguration, handoverTokenRequired, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
+        options, supplierConfiguration, handoverTokenRequired, handoverPlaces, refreshHandoverRequirements, outbox, connection, retrying, lastMode, cameraPreferred, activate, login, logout,
         deregister, addScan, addReturnPickup, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, removeScan, clearScans, setOptions, send, clearHistory, storeSupplierConfiguration,
         retryOutbox, restoreOutboxEntry, discardOutboxEntry, setLastMode, setCameraPreferred, getUnfinishedWork,
         outboxPaused, outboxPauseSaveError, setOutboxPaused]);

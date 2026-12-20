@@ -332,6 +332,10 @@ test("other handover refusals are described in Polish", () => {
     assert.equal(humanMessage("Recipient name is required when the recipient signs"), "Podaj imię i nazwisko osoby podpisującej");
     assert.equal(humanMessage("Recipient signature is required because the handover code could not be verified"), "Nie udało się sprawdzić kodu doręczenia, więc wymagany jest podpis odbiorcy");
     assert.equal(humanMessage("Recipient signature or handover code is required"), "Wymagany jest podpis odbiorcy lub kod doręczenia");
+    assert.equal(humanMessage("Operator does not allow handing shipments over to a neighbour"), "Operator nie pozwala wydawać przesyłek sąsiadowi");
+    assert.equal(humanMessage("Operator does not allow leaving shipments in a safe place"), "Operator nie pozwala zostawiać przesyłek w bezpiecznym miejscu");
+    assert.equal(humanMessage("Neighbour signature is required"), "Wymagany jest podpis sąsiada");
+    assert.equal(humanMessage("Describe the safe place where the shipment was left"), "Opisz, gdzie zostawiono przesyłkę");
     assert.equal(humanMessage("Handover code is required"), "Wymagany jest kod doręczenia");
     assert.equal(humanMessage("Handover code is invalid"), "Nieprawidłowy kod doręczenia");
     assert.equal(humanMessage("Handover code has expired"), "Kod doręczenia wygasł");

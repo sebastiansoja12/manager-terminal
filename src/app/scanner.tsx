@@ -5,6 +5,7 @@ import {Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, 
 import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {AddScanResult, useTerminal} from "../state/TerminalContext";
 import {handoverCodeError, recipientConfirmed} from "../terminal/handoverCode";
+import {allowedHandoverPlace, HANDOVER_NOTE_MAX_LENGTH, HANDOVER_PLACE_LABELS, handoverCodeRequired, handoverConfirmationShown, handoverNoteRequired, handoverNoteShown, handoverSignatureRequired} from "../terminal/handoverPlace";
 import {EMPTY_ENTRY, entryMethod, trackEntry, unscannedCodes} from "../terminal/identificationMethod";
 import {humanMessage} from "../terminal/processes";
 import {normalizeReturnToken} from "../terminal/returnPickup";
@@ -87,7 +88,7 @@ export default function ScannerScreen() {
     const insets = useSafeAreaInsets();
     const {
         pending, options, setOptions, addScan, addReturnPickup, client, device, removeScan, clearScans, send, logout, deregister, supplierConfiguration,
-        handoverTokenRequired, refreshHandoverRequirements, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, setLastMode, cameraPreferred, setCameraPreferred, outbox, outboxPaused,
+        handoverTokenRequired, handoverPlaces, refreshHandoverRequirements, setHandoverCode, releaseHandoverSignature, clearRecipientConfirmation, setLastMode, cameraPreferred, setCameraPreferred, outbox, outboxPaused,
     } = useTerminal();
     const params = useLocalSearchParams<{mode?: string}>();
     const mode: ScanMode = MODES.find((entry) => entry.mode === params.mode)?.mode || "COLLECT";
@@ -110,11 +111,20 @@ export default function ScannerScreen() {
     const meta = modeMeta(mode);
     const deliveryProcess = modeIsDeliveryProcess(mode);
     const scanRequired = isScanRequired(supplierConfiguration, mode);
-    const signatureRequired = mode === "HANDOVER" && isSignatureRequired(supplierConfiguration);
-    const signatureRequiredAsProof = mode === "HANDOVER" && isSignatureRequiredAsProof(supplierConfiguration, handoverTokenRequired);
+    const handoverPlace = allowedHandoverPlace(options, handoverPlaces);
+    const signatureRequired = mode === "HANDOVER" && handoverSignatureRequired(handoverPlace, isSignatureRequired(supplierConfiguration));
+    const signatureRequiredAsProof = mode === "HANDOVER" && handoverPlace === "RECIPIENT"
+        && isSignatureRequiredAsProof(supplierConfiguration, handoverTokenRequired);
     const queuedForMode = outbox.filter((entry) => entry.mode === mode).reduce((total, entry) => total + entry.items.length, 0);
 
-    const handoverCodeField = mode === "HANDOVER" && handoverTokenRequired;
+    const handoverCodeField = mode === "HANDOVER" && handoverCodeRequired(handoverTokenRequired, handoverPlace);
+
+    // A place the operator stopped allowing is not kept, so the courier never sends a handover the system refuses.
+    useEffect(() => {
+        if (mode === "HANDOVER" && (options.handoverPlace ?? "RECIPIENT") !== handoverPlace) {
+            setOptions({...options, handoverPlace});
+        }
+    }, [mode, options, handoverPlace, setOptions]);
 
     useEffect(() => {
         setLastMode(mode);
@@ -264,8 +274,13 @@ export default function ScannerScreen() {
         if (handoverCodeField && items.some((item) => handoverCodeError(item.handoverCode ?? "", recipientConfirmed(options)))) {
             return "Uzupełnij lub popraw kod doręczenia przy zaznaczonych przesyłkach.";
         }
+        if (mode === "HANDOVER" && handoverNoteRequired(handoverPlace) && !options.handoverNote?.trim()) {
+            return "Opisz, gdzie zostawiono przesyłkę, żeby odbiorca mógł ją znaleźć.";
+        }
         if (signatureRequired && !options.signature) {
-            return "Wymagany jest podpis odbiorcy — włączono to w Twoich ustawieniach.";
+            return handoverPlace === "NEIGHBOUR"
+                ? "Wymagany jest podpis sąsiada, który odbiera przesyłkę."
+                : "Wymagany jest podpis odbiorcy — włączono to w Twoich ustawieniach.";
         }
         if (signatureRequiredAsProof && !options.signature) {
             return "Wymagane jest potwierdzenie doręczenia — pobierz podpis odbiorcy.";
@@ -479,20 +494,53 @@ export default function ScannerScreen() {
 
                 {mode === "HANDOVER" ? (
                     <Card>
-                        <Field
-                            label={`Odbiorca${options.signature ? " *" : " (opcjonalnie)"}`}
-                            icon="user"
-                            value={options.recipientName}
-                            onChangeText={(recipientName) => setOptions({...options, recipientName})}
-                            placeholder="Imię i nazwisko osoby odbierającej"
-                            autoCapitalize="words"
-                        />
-                        <SignaturePad
-                            key={signatureKey}
-                            value={options.signature}
-                            required={signatureRequired || signatureRequiredAsProof}
-                            onChange={(signature) => setOptions({...options, signature})}
-                        />
+                        {handoverPlaces.length > 1 ? (
+                            <>
+                                <SectionLabel>Miejsce wydania</SectionLabel>
+                                <View style={styles.reasons}>
+                                    {handoverPlaces.map((place) => (
+                                        <Chip key={place} label={HANDOVER_PLACE_LABELS[place]} selected={handoverPlace === place}
+                                              onPress={() => {
+                                                  // Nobody signs for a safe place, so an earlier signature is not sent with it.
+                                                  setOptions(place === "SAFE_PLACE"
+                                                      ? {...options, handoverPlace: place, recipientName: "", signature: ""}
+                                                      : {...options, handoverPlace: place});
+                                                  if (place === "SAFE_PLACE") { setSignatureKey((value) => value + 1); }
+                                              }}/>
+                                    ))}
+                                </View>
+                            </>
+                        ) : null}
+                        {handoverConfirmationShown(handoverPlace) ? (
+                            <>
+                                <Field
+                                    label={`${handoverPlace === "NEIGHBOUR" ? "Sąsiad" : "Odbiorca"}${options.signature || handoverPlace === "NEIGHBOUR" ? " *" : " (opcjonalnie)"}`}
+                                    icon="user"
+                                    value={options.recipientName}
+                                    onChangeText={(recipientName) => setOptions({...options, recipientName})}
+                                    placeholder={handoverPlace === "NEIGHBOUR" ? "Imię i nazwisko sąsiada" : "Imię i nazwisko osoby odbierającej"}
+                                    autoCapitalize="words"
+                                />
+                                <SignaturePad
+                                    key={signatureKey}
+                                    value={options.signature}
+                                    required={signatureRequired || signatureRequiredAsProof}
+                                    onChange={(signature) => setOptions({...options, signature})}
+                                />
+                            </>
+                        ) : (
+                            <Text style={styles.itemMeta}>Przesyłka zostaje w bezpiecznym miejscu — bez podpisu i kodu doręczenia.</Text>
+                        )}
+                        {handoverNoteShown(handoverPlace) ? (
+                            <Field
+                                label={handoverNoteRequired(handoverPlace) ? "Gdzie zostawiono przesyłkę *" : "Notatka dla odbiorcy (opcjonalnie)"}
+                                icon="mapPin"
+                                value={options.handoverNote ?? ""}
+                                onChangeText={(handoverNote) => setOptions({...options, handoverNote})}
+                                placeholder={handoverNoteRequired(handoverPlace) ? "np. za furtką, w skrzynce na paczki" : "np. sąsiad spod nr 5"}
+                                maxLength={HANDOVER_NOTE_MAX_LENGTH}
+                            />
+                        ) : null}
                     </Card>
                 ) : null}
 
