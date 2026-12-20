@@ -124,6 +124,7 @@ const BACKEND_MESSAGES: [RegExp, (match: RegExpMatchArray) => string][] = [
     [/^Shipment cannot be sent out for delivery from status (\w+)$/i, (match) => `Nie można wydać do doręczenia przesyłki w statusie „${shipmentStatusLabel(match[1])}”`],
     [/^Shipment \S+ is not assigned to the courier$/i, () => "Przesyłka nie jest przypisana do Ciebie"],
     [/^Shipment \S+ is not in its destination department$/i, () => "Przesyłka nie jest w oddziale doręczającym"],
+    [/^Shipment \S+ has reached the delivery attempt limit$/i, () => "Wykorzystano wszystkie próby doręczenia. Przesyłka do zwrotu"],
     [/^Current user is not registered as a courier$/i, () => "Zalogowany użytkownik nie jest kurierem"],
     [/^Delivered shipment cannot be changed$/i, () => "Doręczonej przesyłki nie można zmienić"],
     [/^Cannot return shipment in current status$/i, () => "Przesyłki w obecnym statusie nie można zwrócić"],

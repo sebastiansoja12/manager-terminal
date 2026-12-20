@@ -174,6 +174,7 @@ test("translates known backend messages and keeps unknown ones", () => {
     assert.equal(humanMessage("Invalid device pair key"), "Urządzenie nie jest sparowane z systemem");
     assert.equal(humanMessage("Tracking number is duplicated in request"), "Numer zeskanowano więcej niż raz");
     assert.equal(humanMessage("Tracking number is required"), "Brak numeru przesyłki");
+    assert.equal(humanMessage("Shipment 7 has reached the delivery attempt limit"), "Wykorzystano wszystkie próby doręczenia. Przesyłka do zwrotu");
     assert.equal(humanMessage("Shipment must be scanned at pickup"), "Przy odbiorze przesyłkę trzeba zeskanować");
     assert.equal(humanMessage("Coś innego"), "Coś innego");
     assert.equal(humanMessage("  "), null);

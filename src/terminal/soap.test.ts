@@ -232,6 +232,18 @@ test("parses missed response", () => {
     assert.deepEqual(result, {mode: "MISS", processId: "P-8", success: true, details: [], summary: "Zgłoszenie przyjęte"});
 });
 
+test("shows attempt number and limit of missed deliveries", () => {
+    const detail = (code: string, attempt: number) => `<DeliveryMissedResponseDetail><TrackingNumber>${code}</TrackingNumber>`
+        + `<DeliveryAttemptNumber>${attempt}</DeliveryAttemptNumber><MaxDeliveryAttempts>2</MaxDeliveryAttempts></DeliveryMissedResponseDetail>`;
+    const result = parseEnvelope("MISS", wrap(
+        `<MissedResponse xmlns="http://warehouse.com/logistics/terminal"><ProcessId>P-8</ProcessId><Success>true</Success>`
+        + `<DeliveryMissedResponseDetails>${detail("FTM-1", 1)}${detail("FTM-2", 2)}</DeliveryMissedResponseDetails></MissedResponse>`));
+    assert.deepEqual(result.details, [
+        {code: "FTM-1", success: true, message: "Próba 1 z 2"},
+        {code: "FTM-2", success: true, message: "Próba 2 z 2 — limit wyczerpany, przesyłka do zwrotu"},
+    ]);
+});
+
 test("accept envelope contains device and tracking numbers", () => {
     const xml = buildEnvelope("ACCEPT", device, items, options);
     assert.match(xml, /<AcceptRequest xmlns="http:\/\/warehouse.com\/logistics\/terminal"><DeviceInformation>/);

@@ -190,6 +190,9 @@ export const PARCEL_RESPONSE_PREFIXES: Partial<Record<ScanMode, string>> = {
 };
 
 
+const attemptMessage = (attempt: number, limit: number): string =>
+    attempt >= limit ? `Próba ${attempt} z ${limit} — limit wyczerpany, przesyłka do zwrotu` : `Próba ${attempt} z ${limit}`;
+
 export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
     const faultMessage = findFaultMessage(xml);
     if (faultMessage) {
@@ -281,5 +284,10 @@ export const parseEnvelope = (mode: ScanMode, xml: string): TerminalResult => {
         return {mode, processId, success, details, summary: null};
     }
 
-    return {mode, processId, success, details: [], summary: success ? "Zgłoszenie przyjęte" : text(response, "ErrorMessage")};
+    const details = list(response, "DeliveryMissedResponseDetails", "DeliveryMissedResponseDetail").map((detail) => ({
+        code: text(detail, "TrackingNumber") || "",
+        success: true,
+        message: attemptMessage(Number(text(detail, "DeliveryAttemptNumber")), Number(text(detail, "MaxDeliveryAttempts"))),
+    }));
+    return {mode, processId, success, details, summary: success ? "Zgłoszenie przyjęte" : text(response, "ErrorMessage")};
 };
