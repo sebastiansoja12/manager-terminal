@@ -90,6 +90,22 @@ test("handover envelope carries a code only for shipments that have one and flag
     assert.doesNotMatch(buildEnvelope("COLLECT", device, withCodes, signed, true), /RegisteredOffline|HandoverCode/);
 });
 
+test("handover envelope names a neighbour or a safe place in XSD order and leaves the recipient implicit", () => {
+    const neighbour = buildEnvelope("HANDOVER", device, items,
+        {...options, recipientName: "Anna Nowak", signature: "<svg/>", handoverPlace: "NEIGHBOUR"}, true);
+    assert.match(neighbour, /<RegisteredOffline>true<\/RegisteredOffline><HandoverPlace>NEIGHBOUR<\/HandoverPlace><HandoverDetail>/);
+    assert.match(buildEnvelope("HANDOVER", device, items, {...options, handoverPlace: "SAFE_PLACE"}),
+        /<HandoverDetails><HandoverPlace>SAFE_PLACE<\/HandoverPlace><HandoverDetail>/);
+    assert.doesNotMatch(buildEnvelope("HANDOVER", device, items, {...options, handoverPlace: "RECIPIENT"}), /HandoverPlace/);
+});
+
+test("handover envelope carries the courier's note right after the place, escaped and trimmed", () => {
+    assert.match(buildEnvelope("HANDOVER", device, items, {...options, handoverPlace: "SAFE_PLACE", handoverNote: "  za furtką <A&B>  "}),
+        /<HandoverPlace>SAFE_PLACE<\/HandoverPlace><HandoverNote>za furtką &lt;A&amp;B&gt;<\/HandoverNote><HandoverDetail>/);
+    assert.doesNotMatch(buildEnvelope("HANDOVER", device, items, {...options, handoverPlace: "NEIGHBOUR", handoverNote: "   "}), /HandoverNote/);
+    assert.doesNotMatch(buildEnvelope("HANDOVER", device, items, {...options, handoverPlace: "RECIPIENT", handoverNote: "nr 5"}), /HandoverNote/);
+});
+
 test("handover envelope skips empty recipient confirmation", () => {
     const xml = buildEnvelope("HANDOVER", device, items, options);
     assert.match(xml, /<HandoverDetails><HandoverDetail><TrackingNumber>FTM-1/);

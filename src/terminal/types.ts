@@ -21,12 +21,18 @@ export type ScanItem = {
     originalCode?: string | null;
 };
 
+export type HandoverPlace = "RECIPIENT" | "NEIGHBOUR" | "SAFE_PLACE";
+
 export type ScanOptions = {
     supplierCode: string;
     rejectReason: string;
     returnToken: string;
     recipientName: string;
     signature: string;
+    // Older stored options and queued handovers have no place: they went to the recipient.
+    handoverPlace?: HandoverPlace;
+    // Where a neighbour lives or where the shipment was left, passed on to the recipient.
+    handoverNote?: string;
 };
 
 export type ResultDetail = {
