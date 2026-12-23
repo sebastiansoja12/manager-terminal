@@ -87,7 +87,7 @@ function CommunicationsWorkspace({client, readsKey}: {client: ManagerClient; rea
             <SectionLabel>Stan prac serwisowych</SectionLabel>
             {maintenance ? <Banner tone={maintenance.enabled ? "warning" : "info"}
                 title={maintenance.enabled ? "Włączone prace serwisowe" : "Brak włączonych prac serwisowych"}
-                description={maintenance.enabled ? maintenance.message || "Operator zgłosił prace serwisowe." : "To stan trybu serwisowego, nie test wszystkich usług systemu."}/> : null}
+                description={maintenance.enabled ? maintenance.message || "Zgłoszono prace serwisowe." : "To stan trybu serwisowego, nie test wszystkich usług systemu."}/> : null}
             {maintenanceError ? <Banner tone="warning" title="Nie odczytano stanu serwisowego" description={maintenanceError}/> : null}
             <Button label="Odśwież komunikaty i stan" icon="refresh" variant="secondary" loading={loading} onPress={() => { void load(); }}/>
             <Field label="Znajdź komunikat" icon="search" placeholder="Tytuł, treść lub priorytet" value={query} onChangeText={setQuery}/>
@@ -108,7 +108,7 @@ function CommunicationsWorkspace({client, readsKey}: {client: ManagerClient; rea
             return <Card>
                 <View style={styles.wrap}><Pill label={ANNOUNCEMENT_SEVERITIES[item.severity]} tone={item.severity === "CRITICAL" ? "danger" : item.severity === "WARNING" ? "warning" : "info"}/>
                     <Pill label={reads === null ? "Stan przeczytania nieznany" : read ? "Przeczytana wersja" : "Nowa wersja"} tone={read ? "neutral" : "info"}/></View>
-                <Text style={styles.title}>{item.title || "Komunikat operatora"}</Text><Text selectable style={styles.message}>{item.message}</Text>
+                <Text style={styles.title}>{item.title || "Komunikat"}</Text><Text selectable style={styles.message}>{item.message}</Text>
                 <Text style={styles.hint}>Wersja z {dateLabel(item.updatedAt)}</Text>
                 {item.validFrom ? <Text style={styles.hint}>Obowiązuje od: {dateLabel(item.validFrom)}</Text> : null}
                 {item.validTo ? <Text style={styles.hint}>Obowiązuje do: {dateLabel(item.validTo)}</Text> : null}

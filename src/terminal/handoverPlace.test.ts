@@ -6,7 +6,7 @@ import type {ScanOptions} from "./types.ts";
 
 const options: ScanOptions = {supplierCode: "", rejectReason: "", returnToken: "", recipientName: "", signature: ""};
 
-test("allowedHandoverPlaces always offers the recipient and adds only the places the operator allows", () => {
+test("allowedHandoverPlaces always offers the recipient and adds only the places the tenant allows", () => {
     assert.deepEqual(allowedHandoverPlaces(null), ["RECIPIENT"]);
     assert.deepEqual(allowedHandoverPlaces({allowNeighbourDelivery: false, allowSafePlaceDelivery: false}), ["RECIPIENT"]);
     assert.deepEqual(allowedHandoverPlaces({allowNeighbourDelivery: true, allowSafePlaceDelivery: false}), ["RECIPIENT", "NEIGHBOUR"]);
@@ -19,7 +19,7 @@ test("handoverPlaceOf treats options without a place as a handover to the recipi
     assert.equal(handoverPlaceOf({...options, handoverPlace: "SAFE_PLACE"}), "SAFE_PLACE");
 });
 
-test("allowedHandoverPlace falls back to the recipient when the operator no longer allows the chosen place", () => {
+test("allowedHandoverPlace falls back to the recipient when the tenant no longer allows the chosen place", () => {
     assert.equal(allowedHandoverPlace({...options, handoverPlace: "NEIGHBOUR"}, ["RECIPIENT", "NEIGHBOUR"]), "NEIGHBOUR");
     assert.equal(allowedHandoverPlace({...options, handoverPlace: "NEIGHBOUR"}, ["RECIPIENT"]), "RECIPIENT");
 });

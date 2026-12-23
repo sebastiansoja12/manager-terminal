@@ -93,7 +93,7 @@ function MoreWorkspace({shortcutKey}: {shortcutKey: string}) {
                 <Tile icon="alert" title="Dostawy wymagające uwagi" onPress={() => router.push({pathname: "/deliveries", params: {attention: "1"}})} style={styles.menuRow}/>
                 <Tile icon="truck" title="Moje auto" onPress={() => router.push("/vehicle")} style={styles.menuRow}/>
                 <Tile icon="mapPin" title="Punkty odbioru" onPress={() => router.push("/pickup-points")} style={styles.menuRow}/>
-                <Tile icon="info" title="Komunikaty i stan systemu" subtitle="Informacje operatora i prace serwisowe" onPress={() => router.push("/announcements")} style={styles.menuRow}/>
+                <Tile icon="info" title="Komunikaty i stan systemu" subtitle="Informacje i prace serwisowe" onPress={() => router.push("/announcements")} style={styles.menuRow}/>
                 <Tile icon="message" title="Czat z zespołem" onPress={() => router.push("/chat")} style={styles.menuRow}/>
                 <Tile icon="check" title="Podsumowanie dnia" onPress={() => router.push("/day-summary")} style={styles.menuRow}/>
             </Card>
