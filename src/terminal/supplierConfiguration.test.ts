@@ -89,7 +89,7 @@ test("requires scanning only in the modes covered by the configuration", () => {
     assert.equal(isScanRequired(null, "COLLECT"), false);
 });
 
-test("requires a signature as proof of delivery unless the operator uses handover codes", () => {
+test("requires a signature as proof of delivery unless the tenant uses handover codes", () => {
     const withProof = configuration({settings: {...configuration().settings, REQUIRE_PROOF_OF_DELIVERY: true}});
     const withoutProof = configuration({settings: {...configuration().settings, REQUIRE_PROOF_OF_DELIVERY: false}});
 

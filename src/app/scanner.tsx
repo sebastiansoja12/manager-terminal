@@ -119,7 +119,7 @@ export default function ScannerScreen() {
 
     const handoverCodeField = mode === "HANDOVER" && handoverCodeRequired(handoverTokenRequired, handoverPlace);
 
-    // A place the operator stopped allowing is not kept, so the courier never sends a handover the system refuses.
+    // A place the tenant stopped allowing is not kept, so the courier never sends a handover the system refuses.
     useEffect(() => {
         if (mode === "HANDOVER" && (options.handoverPlace ?? "RECIPIENT") !== handoverPlace) {
             setOptions({...options, handoverPlace});

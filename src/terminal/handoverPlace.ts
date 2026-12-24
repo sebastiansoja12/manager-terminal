@@ -20,7 +20,7 @@ export const allowedHandoverPlaces = (requirements: Partial<HandoverRequirements
 
 export const handoverPlaceOf = (options: ScanOptions): HandoverPlace => options.handoverPlace ?? "RECIPIENT";
 
-// A place the operator no longer allows falls back to the recipient, so the courier never sends a refused place.
+// A place the tenant no longer allows falls back to the recipient, so the courier never sends a refused place.
 export const allowedHandoverPlace = (options: ScanOptions, allowed: HandoverPlace[]): HandoverPlace => {
     const place = handoverPlaceOf(options);
     return allowed.includes(place) ? place : "RECIPIENT";
